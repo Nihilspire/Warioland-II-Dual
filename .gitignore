@@ -1,0 +1,33 @@
+# Signing: never in git, never in a source zip
+tools/*.keystore*
+*.jks
+*.keystore
+*.pass
+
+# Build output
+out/*
+!out/android/
+out/android/*
+!out/android/libwl2dual.so
+
+# Game data and anything derived from it
+*.gba
+*.gb
+*.gbc
+*.nes
+*.bin
+*.iso
+*.chd
+*.cue
+*.sav
+*.st
+*.state
+*.srm
+*.sps
+*.gme
+*.ppm
+Renders/
+
+# Local
+__pycache__/
+*.idsig
