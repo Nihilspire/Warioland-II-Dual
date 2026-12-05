@@ -50,7 +50,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.zip.CRC32;
 
 public class MainActivity extends Activity {
-    static final String VERSION = "0.13";
+    static final String VERSION = "0.16";
     static String version() { return VERSION; }
     static final int PICK_ROM = 1;
 
@@ -102,6 +102,11 @@ public class MainActivity extends Activity {
         Native.init(getFilesDir().getAbsolutePath(), getFilesDir().getAbsolutePath());
         applyCoreOptions();
         Native.setOverclock(prefs.getBoolean("overclock", true));
+        // RetroAchievements, softcore only, off until the player turns it on (0.14)
+        ra = new Ra(raCore, raStore, raUi, "WL2Dual/" + VERSION + " (Android " + Build.VERSION.RELEASE + ")");
+        ra.images(new File(getFilesDir(), "ra-badges"), Ra.IMAGE_BASE);   // RA's badges and the game's icon, kept
+        ra.start();
+        ui.post(raTick);
 
         root = new DualLayout(this);
         gamePane = new FrameLayout(this);
@@ -174,6 +179,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         immersive();
         if (started && !menuOpen) emu.setPaused(false);
         if (menuOpen && !started) evalMenu("window.musicStart&&musicStart()");
@@ -182,6 +188,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        resumed = false;
         emu.setPaused(true);
         evalMenu("window.musicStop&&musicStop()");
         if (started) emu.call(new Runnable() { public void run() { saveSlot("auto"); saveSram(true); } }, 1500);
@@ -225,6 +232,9 @@ public class MainActivity extends Activity {
             File auto = new File(stateDir, "auto.st");
             if (cont && auto.exists()) Native.stateLoad(auto.getAbsolutePath());
         } }, 4000);
+        // RetroAchievements (0.14): the set for this ROM (fresh: no state, so the counts start again; a state brings
+        // back its own as it loads, gbjni.c "<state>.ra")
+        ra.gameStart(romFile.getAbsolutePath(), romKey(), !(cont && new File(stateDir, "auto.st").exists()), "");
         started = true;
         closeMenu();
         evalLink("window.onSession&&onSession()");
@@ -246,7 +256,7 @@ public class MainActivity extends Activity {
         menu.setVisibility(View.GONE);
         evalMenu("window.musicStop&&musicStop()");
         game.requestFocus();
-        if (started) emu.setPaused(false);
+        if (started) { emu.setPaused(false); ra.resumed(); }
         syncPanel();
     }
 
@@ -295,6 +305,7 @@ public class MainActivity extends Activity {
     void quitToLauncher() {
         boolean was = started;
         started = false;          // stop frames and RAM reads first, then save and unload between frames
+        ra.gameOver();
         setPanel(false, false);
         if (was) emu.call(new Runnable() { public void run() { saveSlot("auto"); saveSram(true); Native.unload(); } }, 3000);
         game.clearFrame();
@@ -671,9 +682,16 @@ public class MainActivity extends Activity {
                     slots.put(sl);
                 }
                 o.put("slots", slots);
+                o.put("ra", raJson());                                   // 0.14
                 return o.toString();
             } catch (Exception e) { return "{}"; }
         }
+        // RetroAchievements (0.14): ON / OFF, the login box (the password never comes to the page), log out; the
+        // ACHIEVEMENTS page's list (Ra.achievementsJson), or "null"
+        @JavascriptInterface public void raOn(final boolean on) { ui.post(new Runnable() { public void run() { ra.setOn(on); } }); }
+        @JavascriptInterface public void raLogin() { ui.post(new Runnable() { public void run() { showRaLogin(); } }); }
+        @JavascriptInterface public void raLogout() { ui.post(new Runnable() { public void run() { ra.logout(); } }); }
+        @JavascriptInterface public String raList() { return ra == null ? "null" : ra.achievementsJson(); }
         /** The game's font + HUD icons: 128 GB 2bpp tiles (char c = tile c; 0x00-0x1F icons), decompressed from the ROM. */
         @JavascriptInterface public String font() { return gfx.ready() ? Base64.encodeToString(gfx.tiles, 0, 0x800, Base64.NO_WRAP) : ""; }
         /** The title screen as the game drew it on first start (title.bin: 160 x 144 RGB565), base64; "" before the capture. */
@@ -1249,4 +1267,146 @@ public class MainActivity extends Activity {
     int areaKey() { return Gb.area(); }
     String areaName() { return Gb.areaName(); }
     String clockText() { return Gb.clockText(); }
+
+    // ------------------------------------------------------------------ RetroAchievements (0.14, softcore only)
+    // The user: "Read the playbook and add softcore RA support" (Dual Playbook 13; Secret of Mana Dual 0.34's way, after
+    // Portrait of Ruin Dual's): Ra.java drives native/ra.c (the login, the set at each game, the network, the messages);
+    // this gives it the native calls, the preferences and the messages, and the login box. The frames are runFrame's own
+    // (gbjni.c), and progress goes beside each state there.
+
+    Ra ra;
+    /** The Activity is in front (rc_client's pings and retries run from raTick while not in play). */
+    volatile boolean resumed;
+
+    /** The ROM in play: the Dual takes one ROM, so its file is enough (a new pick gets a new time), and a set isn't
+     *  fetched again for the same file. */
+    String romKey() { return romFile.length() + ":" + romFile.lastModified(); }
+
+    final Ra.Core raCore = new Ra.Core() {
+        public boolean init() { return Native.raInit(); }
+        public void login(byte[] u, byte[] s, boolean token) { Native.raLogin(u, s, token); }
+        public void logout() { Native.raLogout(); }
+        public void load(String rom) { Native.raLoad(rom); }
+        public void unload() { Native.raUnload(); }
+        public void reset() { Native.raReset(); }
+        public void idle() { Native.raIdle(); }
+        public String[] next(int ms) { return Native.raNext(ms); }
+        public void reply(int id, int status, byte[] body) { Native.raReply(id, status, body); }
+        public byte[] poll() { return Native.raPoll(); }
+        public byte[] user() { return Native.raUser(); }
+        public byte[] game() { return Native.raGame(); }
+        public byte[] list() { return Native.raList(); }
+        public String agentClause() { return Native.raUserAgent(); }
+    };
+
+    final Ra.Store raStore = new Ra.Store() {
+        public boolean flag(String k) { return prefs.getBoolean(k, false); }
+        public void flag(String k, boolean v) { prefs.edit().putBoolean(k, v).apply(); }
+        public String str(String k) { return prefs.getString(k, null); }
+        public void str(String k, String v) {
+            if (v == null) prefs.edit().remove(k).apply(); else prefs.edit().putString(k, v).apply();
+        }
+    };
+
+    final Ra.Ui raUi = new Ra.Ui() {
+        /** Cards over the game: only while a game runs (the menu says the rest). */
+        public void card(String head, String title, String desc, String image) { if (started) game.showCard(head, title, desc, image); }
+        public void say(String m) { evalMenu("window.say&&say(" + JSONObject.quote(Ra.plain(m)) + ")"); }
+        public void refresh() { evalMenu("window.refresh&&refresh()"); }
+    };
+
+    /** Five times a second, the events as messages; once a second rc_client's pings and retries while no frames run
+     *  (the menu, paused, the launcher, the app behind another). */
+    int raTicks;
+    final Runnable raTick = new Runnable() { public void run() {
+        ra.pump();
+        if (++raTicks % 5 == 0 && !(started && !menuOpen && resumed)) ra.idle();
+        ui.postDelayed(this, 200);
+    } };
+
+    android.app.AlertDialog raDialog;
+
+    /** SETTINGS > RETROACHIEVEMENTS > LOG IN: the player's RetroAchievements.org name and password, typed here (the
+     *  password field never reaches the menu page). The password goes to Ra.login once and the field is cleared. */
+    void showRaLogin() {
+        if (raDialog != null) return;
+        float dp = getResources().getDisplayMetrics().density;
+        int padPx = (int) (20 * dp);
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(padPx, padPx / 2, padPx, 0);
+        android.widget.TextView note = new android.widget.TextView(this);
+        note.setText("Your RetroAchievements.org account. The password is sent once, to retroachievements.org, and "
+                + "not kept: the app keeps the login token it gets back. Softcore only.");
+        note.setPadding(0, 0, 0, padPx / 2);
+        final android.widget.EditText name = new android.widget.EditText(this);
+        name.setHint("User name");
+        name.setSingleLine(true);
+        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if (Build.VERSION.SDK_INT >= 26) name.setAutofillHints(View.AUTOFILL_HINT_USERNAME);
+        name.setText(ra.savedName());
+        final android.widget.EditText pass = new android.widget.EditText(this);
+        pass.setHint("Password");
+        pass.setSingleLine(true);
+        pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        if (Build.VERSION.SDK_INT >= 26) pass.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
+        box.addView(note);
+        box.addView(name);
+        box.addView(pass);
+        final android.app.AlertDialog d = new android.app.AlertDialog.Builder(this,
+                android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("RetroAchievements")
+                .setView(box)
+                .setPositiveButton("Log in", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        d.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            public void onShow(android.content.DialogInterface di) {
+                d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        String n = name.getText().toString().trim();
+                        android.text.Editable e = pass.getText();
+                        if (n.isEmpty() || e.length() == 0) return;
+                        char[] pw = new char[e.length()];
+                        e.getChars(0, e.length(), pw, 0);
+                        e.clear();
+                        ra.login(n, pw);   // wipes pw
+                        d.dismiss();
+                    }
+                });
+                (name.length() == 0 ? name : pass).requestFocus();
+            }
+        });
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            public void onDismiss(android.content.DialogInterface di) {
+                pass.getText().clear();
+                raDialog = null;
+                immersive();
+                if (menuOpen) menu.requestFocus();
+            }
+        });
+        d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        raDialog = d;
+        d.show();
+    }
+
+    /** The menu's view of RetroAchievements (Host.info's "ra"), its text in the game's letters (Ra.plain). Any thread. */
+    JSONObject raJson() throws Exception {
+        JSONObject r = new JSONObject();
+        if (ra == null) return r;
+        r.put("on", ra.on());
+        String[] u = ra.userInfo();
+        r.put("user", u != null ? Ra.plain(u[0]) : "");
+        r.put("points", u != null ? u[1] : "");
+        r.put("saved", Ra.plain(ra.savedName()));
+        r.put("state", ra.user == Ra.USER_LOGGING_IN ? "busy" : ra.user == Ra.USER_FAILED ? "failed"
+                : ra.user == Ra.USER_IN ? "in" : "none");
+        r.put("err", Ra.plain(ra.userErr));
+        String[] g = ra.gameInfo();
+        if (g != null) { r.put("game", Ra.plain(g[0])); r.put("unlocked", g[1]); r.put("total", g[2]); }
+        r.put("loading", ra.game == Ra.GAME_LOADING);
+        r.put("noSet", ra.game == Ra.GAME_NO_SET);
+        r.put("gameErr", ra.game == Ra.GAME_FAILED ? Ra.plain(ra.gameErr) : "");
+        return r;
+    }
 }

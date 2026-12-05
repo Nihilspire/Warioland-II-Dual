@@ -1,4 +1,4 @@
-# Wario Land 2 Dual 0.13
+# Wario Land 2 Dual 0.16
 
 Wario Land II (Game Boy Color) for dual-screen Android handhelds: the game on one screen, wider than the Game Boy's,
 and a companion page (the Link screen) on the other. Emulator: libretro-gambatte @ 77f2567 (GPL v2, licence in the app)
@@ -49,10 +49,17 @@ maroon-brown (0.5; 0.2-0.4 had the card's grass green behind it, which was harsh
 
 ## Menus
 Launcher: CONTINUE, NEW GAME, LOAD STATE, SETTINGS, EXIT over a pixel art island drawn by the app (0.9: after the title screen's, in square pixels and SNES-style colours), under the game's logo. Pause (Back, the touch pad's
-menu button or SELECT+START): RESUME, SAVE STATES, RESTART STAGE (back to the moment the stage started), LINK SCREEN,
+menu button or SELECT+START): RESUME, SAVE STATES, ACHIEVEMENTS (0.14, while a set is loaded), RESTART STAGE (back to the moment the stage started), LINK SCREEN,
 SETTINGS, RESET, QUIT TO TITLE. Playtest codes behind the Konami code on the launcher. Menus, the touch pad, the borders
-and the icon use the stage card's colours too. The icon (0.9) is an adaptive one: a gold coin over maroon rings with DUAL, drawn by 	ools/make_icon.py (nothing from the game).
+and the icon use the stage card's colours too. The icon (0.9) is an adaptive one: a gold coin over maroon rings with DUAL, drawn by tools/make_icon.py (nothing from the game).
 
+## RetroAchievements (0.14, softcore; fixes in 0.15)
+SETTINGS > RETROACHIEVEMENTS: ON/OFF (off at first), LOG IN (the app's own box; the password goes once to RA and only
+the token is kept) or LOG OUT, ACHIEVEMENTS (the whole set in rc_client's groups with RA's badges, downloaded and kept),
+and lines saying who's logged in and how many of the set's achievements you have. Cards at the top of the game picture
+for unlocks, the set loading, offline and back. Progress goes with each save state (`<state>.ra`). The ROM the app is
+made for (MD5 `b7598a51e0acc0d74ca8f464826371ed`) is RA's game 14221; RA's "Warning: Unknown Emulator" entry is
+hidden. From Secret of Mana Dual 0.34 and the Dual Playbook's chapter 13; rcheevos 12.3.0 (MIT) in `native/rcheevos`.
 ## What players find frustrating, and what this does about it
 From reviews, forums and guides (Nov 30 2026): the big knockback and coin loss on a hit; bosses throwing Wario out of the
 arena and the fight starting over; getting lost, and secret exits and treasure doors that are easy to miss; the two
@@ -92,9 +99,35 @@ No Gradle or NDK: clang against a stub bionic sysroot, aapt, javac, dx, apksigne
 `tests/widetest.py`, `tests/flashtest.py` (WIDE VIEW, over a corpus of all 51 stages), `tests/linktest.py`,
 `tests/linksheet.py`, `tests/menutest.py`, `tests/menusheet.py` (pages in headless Chromium), `tools/re/transition.py`
 (a transition frame by frame), `tests/roomsweep.py` + `tests/roomlink.py` (every room of every stage, reached through
-the game's own doors, with WIDE VIEW and the Link page checked in each). See CLAUDE.md.
+the game's own doors, with WIDE VIEW and the Link page checked in each), `tests/rooftest.py` (WIDE VIEW walking on the
+trains' roofs), `tests/ra/jvm/jvm.sh`, `tests/ra/ramap.sh` and
+`tests/ramenutest.py` (RetroAchievements, against a stand-in server only). See CLAUDE.md.
 
 ## Changes
+### 0.16 (2026-12-04): the user's note: "In the train level, when on top of the train the wide rendering breaks"
+- **WIDE VIEW on 4-1's roof.** The top 16 lines there are clouds with a scroll of their own. WIDE VIEW took the top
+  line's scroll as the level's, so the whole level under the clouds was drawn as if it were the clouds' strip: the sides
+  came from the Game Boy's wrapping background buffer, with stale columns in them. It now takes the scroll most lines
+  share as the level's; the clouds are the strip that carries on by itself, as the track under the train does.
+- PC tests: `tests/rooftest.py` (new, 24 checks: Wario walking on each roof section of 4-1 and the upper sections of
+  ?2-3; 0.15 fails the four 4-1 ones), and the WIDE VIEW test over all 51 stages gives the same numbers as 0.15.
+### 0.15 (2026-12-04): the user's request: "Yes, make 0.15" (RetroAchievements fixes from the other Duals)
+- **Progress kept through a failed fetch.** CONTINUE while offline loads the state's achievement progress before the set
+  can come; the retry when you come back from the menu dropped it, so counted achievements started again. It now waits
+  until the set loads (as Portrait of Ruin Dual 0.31 and Secret of Mana Dual 0.36).
+- **RA's memory map as RetroArch's** (Shantae Dual 0.61's finding): fixed banks (`$4000` ROM bank 1, `$8000` VRAM bank 0,
+  `$D000` WRAM bank 1) instead of whatever the CPU has switched in, and nothing from `0x16000`, where RetroArch doesn't
+  reach the battery RAM's other banks. In 50 states Wario Land II always had the fixed banks in at a frame's end, so
+  achievements already read the same bytes there; an address past `0x16000` is now unsupported here as in RetroArch.
+- PC tests: 109 + 9 (the JVM test, with the offline retry; it fails on 0.14's unload), the map against the real core
+  (44; 550 over 50 states), the pages (285). Not on a device yet.
+### 0.14 (2026-12-04): the user's request: "Read the playbook and add softcore RA support"
+- RetroAchievements, softcore only, off by default (Dual Playbook 13), the same parts as Secret of Mana Dual 0.34:
+  `native/ra.c` (rc_client, the GBC memory map as RetroArch's gambatte gives it, progress in `<state>.ra`), `rajni.c`,
+  `Ra.java` (network, login, pictures, the list; text made plain for the game's font), the cards in GameView, the
+  RETROACHIEVEMENTS and ACHIEVEMENTS pages in menu.js. The INTERNET permission (the only one).
+- PC tests: the app's Java over the native code against a mock server (116 checks), the memory map against the real
+  core (36), the pages at five screen sizes (285). Not on a device yet: the login box, the real set, the cards' look.
 ### 0.13 (2026-12-03): the user's note: the route text on the STAGE tab, with a flowchart
 - With ALT ROUTE NOTES on, the stage's note is on the **STAGE** tab (under TREASURE / PICTURE PIECE / CLEARED), no longer
   over the MAP. The MAP keeps the S marks under ?.

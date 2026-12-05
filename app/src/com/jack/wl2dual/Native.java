@@ -46,6 +46,32 @@ public final class Native {
     public static native int sramLoad(String path);
     /** Writes the battery save if it changed (or always with force). 1 = written. */
     public static native int sramSave(String path, boolean force);
+    /** States; RetroAchievements' counts (0.14) go beside each as "<path>.ra" and come back with it (native/ra.c). */
     public static native int stateSave(String path);
     public static native int stateLoad(String path);
+
+    // RetroAchievements, softcore only (0.14; native/ra.c, rajni.c; Ra.java drives them)
+    public static native boolean raInit();
+    /** UTF-8 user and secret: a password (sent once by rc_client) or the token it gave back; the bytes are wiped here. */
+    public static native void raLogin(byte[] user, byte[] secret, boolean token);
+    public static native void raLogout();
+    /** Hashes the ROM file, then asks for its set: off the UI thread. */
+    public static native void raLoad(String romPath);
+    public static native void raUnload();
+    public static native void raReset();
+    /** Pings and retries while no frames run. */
+    public static native void raIdle();
+    /** The next request, waiting up to waitMs: { id, url, post or null, content type or null }, or null. */
+    public static native String[] raNext(int waitMs);
+    /** status: HTTP status, or -2 when nothing came back. */
+    public static native void raReply(int id, int status, byte[] body);
+    /** "type\x1fid\x1fpoints\x1ftitle\x1fdescription\x1fframe\x1fbadge" (UTF-8), or null. */
+    public static native byte[] raPoll();
+    /** "user\x1ftoken\x1fsoftcore points" or empty. */
+    public static native byte[] raUser();
+    /** "game id\x1ftitle\x1funlocked\x1ftotal\x1fhash" or empty. */
+    public static native byte[] raGame();
+    /** The ACHIEVEMENTS page's list (ra.h wl2_ra_list), or empty. */
+    public static native byte[] raList();
+    public static native String raUserAgent();
 }
