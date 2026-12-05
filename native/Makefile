@@ -38,10 +38,31 @@ $(OBJDIR)/gbglue.o: gbglue.cpp $(GAMBATTE)/libgambatte/libretro/libretro.cpp
 	@$(CXX) $(CFLAGS) $(CXXONLY) -std=gnu++11 -c $< -o $@
 $(ROOT)/out/$(TARGET)/libgambatte.a: $(OBJS)
 	@llvm-ar rcs $@ $^
-android: $(ROOT)/out/android/libgambatte.a gbjni.c gbcore.c wide.c wake.c extract.c cxxrt.c
+# RetroAchievements, softcore (0.14, Dual Playbook 13): rcheevos 12.3.0 (native/rcheevos, MIT; Secret of Mana Dual's
+# copy), the parts rc_client needs. Hashing only for cartridges (ra.c hashes the ROM file): no disc, zip or encrypted
+# formats. A release build of it (-DNDEBUG, in DEFS too: no assert() strings). Its sources are named relative (make
+# runs in native/), so no build path reaches the library's strings.
+RC := rcheevos
+RC_SRCS := $(shell cd $(RC)/src && find . -name '*.c' | sed 's|^\./||' | sort)
+RC_DEFS := -DRC_DISABLE_LUA=1 -DRC_HASH_NO_DISC -DRC_HASH_NO_ENCRYPTED -DRC_HASH_NO_ZIP -DNDEBUG
+RC_OBJS := $(addprefix $(OBJDIR)/rc/,$(subst /,_,$(RC_SRCS:.c=.o)))
+define rc_rule
+$(OBJDIR)/rc/$(subst /,_,$(1:.c=.o)): $(RC)/src/$(1)
+	@mkdir -p $$(dir $$@)
+	@$$(CC) $$(CFLAGS) -std=gnu99 $$(RC_DEFS) -I$$(RC)/include -I$$(RC)/src -c -o $$@ $$<
+endef
+$(foreach s,$(RC_SRCS),$(eval $(call rc_rule,$(s))))
+RA_OBJS := $(OBJDIR)/ra.o $(OBJDIR)/rajni.o
+$(OBJDIR)/ra.o: ra.c ra.h gbcore.h
+	@mkdir -p $(OBJDIR)
+	$(CC) $(CFLAGS) -std=gnu99 $(RC_DEFS) -I$(RC)/include -c ra.c -o $@
+$(OBJDIR)/rajni.o: rajni.c ra.h
+	@mkdir -p $(OBJDIR)
+	$(CC) $(CFLAGS) -std=gnu99 -c rajni.c -o $@
+android: $(ROOT)/out/android/libgambatte.a $(RA_OBJS) $(RC_OBJS) gbjni.c gbcore.c wide.c wake.c extract.c cxxrt.c ra.h jni.map
 	$(CC) $(CFLAGS) -std=gnu99 -shared -nostdlib -fuse-ld=lld -Wl,--gc-sections -Wl,-soname,libwl2dual.so \
 	  -Wl,--version-script=jni.map -Wl,-z,max-page-size=16384 \
-	  gbjni.c gbcore.c wide.c wake.c extract.c cxxrt.c $(ROOT)/out/android/libgambatte.a -L$(ROOT)/out/sysroot/usr/lib -lbuiltins -lm -llog -ldl -lc \
+	  gbjni.c gbcore.c wide.c wake.c extract.c cxxrt.c $(RA_OBJS) $(RC_OBJS) $(ROOT)/out/android/libgambatte.a -L$(ROOT)/out/sysroot/usr/lib -lbuiltins -lm -llog -ldl -lc \
 	  -o $(ROOT)/out/android/libwl2dual.so
 host: $(ROOT)/out/host/libgambatte.a drive.c gbcore.c wide.c wake.c extract.c
 	$(CXX) $(CFLAGS) -x c drive.c gbcore.c wide.c wake.c extract.c -x none $(ROOT)/out/host/libgambatte.a -lm -o $(ROOT)/out/host/drive

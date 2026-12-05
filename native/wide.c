@@ -8,8 +8,9 @@
  * - only the current section: the camera's page limits $C674-$C677, past which the game never shows anything;
  * - the objects (8 slots at $C000): taken when the game builds its draw list (08:72B1) and handed to the picture at the
  *   OAM DMA that shows them ($FFE8), so they are on the same frame as the middle. Their sprite lists are read from the ROM;
- * - lines the game scrolls on their own (the track under the train in 4-1 and ?2-3) carry on from the hardware's own
- *   BG map, which wraps at 256 as their pattern does. gbx_lineregs (the core's per-line record) says which those are.
+ * - lines the game scrolls on their own (the track under the train in 4-1 and ?2-3, the clouds over its roof) carry on
+ *   from the hardware's own BG map, which wraps at 256 as their pattern does. gbx_lineregs (the core's per-line record)
+ *   says which those are: the level is the scroll most lines share (0.16), the rest are bands.
  * The coin counter (the window, bottom right) moves to the wide picture's corner.
  * Screens that aren't a level (title, map, cards, scenes, menus) stay the real picture. */
 #include <stdlib.h>
@@ -288,14 +289,30 @@ int gb_wide_frame(const uint16_t *native, uint16_t *out) {
   const int sub = W0(0xC6F2);
   if (W0(0xC6F1) != 3 || sub == 0x0B || sub >= 0x50) return cannot_be_wide(native, out);
   const int loading = (sub & 0x0F) == 0;
-  const int lcdc = lines[0][0];
+  /* The level's own scroll: the one most lines share (within the 16 px a shake or wave moves it), the first such line on
+   * a tie. 0.1-0.15 took line 0's, which is right until a band sits at the top: on the trains' roofs (4-1, ?2-3) the
+   * clouds are the top 16 lines with a scroll of their own, so the level under them was drawn as a band from the
+   * hardware's wrapping BG map and the sides filled with stale columns (the user: "when on top of the train the wide
+   * rendering breaks", Dec 4). */
+  int ref = 0, ref_n = -1;
+  for (int r = 0; r < 144; r++) {
+    if (r && lines[r][1] == lines[r - 1][1] && lines[r][2] == lines[r - 1][2] && lines[r][0] == lines[r - 1][0]) continue;
+    int n = 0;
+    for (int y = 0; y < 144; y++) {
+      int ddx = (int8_t)(uint8_t)(lines[y][1] - lines[r][1]), ddy = (int8_t)(uint8_t)(lines[y][2] - lines[r][2]);
+      n += abs(ddx) <= 16 && abs(ddy) <= 16 && !((lines[y][0] ^ lines[r][0]) & 0x19);
+    }
+    if (n > ref_n) { ref_n = n; ref = r; }
+  }
+  const int lcdc = lines[ref][0];
   if (!(lcdc & 1)) return loading ? hold_wide(native, out) : cannot_be_wide(native, out);
 
-  /* Where the picture is in the world: the camera's page (FFAD-FFB0, which may already be next frame's), line 0's scroll */
+  /* Where the picture is in the world: the camera's page (FFAD-FFB0, which may already be next frame's), the level's
+   * scroll (above); wx0, wy0 are the world position of the picture's top left for the level's lines */
   const int camy = (int)(hram(0xFFAD) << 8 | hram(0xFFAE)), camx = (int)(hram(0xFFAF) << 8 | hram(0xFFB0));
-  const int scx0 = lines[0][1], scy0 = lines[0][2];
+  const int scx0 = lines[ref][1], scy0 = lines[ref][2];
   const int wx0 = camx + (int8_t)(uint8_t)(scx0 - camx), wy0 = camy + (int8_t)(uint8_t)(scy0 - camy);
-  /* Each line: its own offset from line 0 if small (the level, shaken or waved), else a band of its own */
+  /* Each line: its own offset from the level's scroll if small (the level, shaken or waved), else a band of its own */
   int dx[144], dy[144]; uint8_t model_line[144], win[144];
   for (int y = 0; y < 144; y++) {
     int ddx = (int8_t)(uint8_t)(lines[y][1] - scx0), ddy = (int8_t)(uint8_t)(lines[y][2] - scy0);

@@ -1,4 +1,4 @@
-# Wario Land 2 Dual 0.13 and Link 0.2 - Initial Release
+# Wario Land 2 Dual 0.16 and Link 0.2
 
 *Wario Land II* (Game Boy Color, USA/Europe) on two screens: the game on the main screen, drawn wider than the Game
 Boy could, and a companion page (the Link screen) on the other. The Link screen shows a live map of the stage, what
@@ -10,12 +10,13 @@ Pick one. Both give you the Link screen; they differ in what runs the game.
 | | **Wario Land 2 Dual** | **Wario Land 2 Link** |
 |---|---|---|
 | What it is | Standalone: plays the game itself, with added features | A second-screen companion for the game running in **RetroArch** |
-| Download | `Wario.Land.2.Dual.0.13.apk` | `Wario.Land.2.Link.0.2.apk` |
+| Download | `Wario.Land.2.Dual.0.16.apk` | `Wario.Land.2.Link.0.2.apk` |
 | Runs the game | Its own built-in gambatte core | RetroArch nightly with the Gambatte core |
 | WIDE VIEW, ENEMIES AT THE EDGE, RESTART STAGE | Yes (they change how the game is drawn and played) | No (it only reads the game) |
 | Launcher, pause menu, touch pad, controller mapping | Its own | RetroArch's |
 | MAP, ?, STAGE, ROUTES, report card, FF | Yes | Yes |
 | Save states | Four slots with pictures, quick save, CONTINUE | RetroArch's slots 1-4, from the Link screen |
+| RetroAchievements | Its own (softcore, see RetroAchievements) | RetroArch's own |
 
 **DUAL** is everything in one app: the sections below (What it does, Install, Screens, Controls, Settings, Saves) are
 about it.
@@ -65,6 +66,8 @@ An unofficial fan project for Android. You need your own copy of the game: nothi
 - **RESTART STAGE** in the pause menu: back to the moment the stage started.
 - **Fast forward** with one tap (FF on the Link screen, or R1).
 - **Save states:** four slots, each with a picture and the date, plus a quick save and CONTINUE.
+- **RetroAchievements (softcore):** log in with your RetroAchievements.org account and earn Wario Land II's
+  achievements as you play. Off until you turn it on (see RetroAchievements).
 
 ## What you need
 - **Android 6.0 or newer**, 64-bit (arm64-v8a).
@@ -74,11 +77,13 @@ An unofficial fan project for Android. You need your own copy of the game: nothi
   CRC32 `047BDF80`, SHA-1 `ae37915058035df4ceedd72d709f91efb4878eff`. The app checks the file when you pick it: the
   launcher says WARIO LAND II - OK. Another file still starts, but the launcher shows UNKNOWN ROM, and the wide view
   and the Link screen are made for this one only.
+- **For RetroAchievements:** an internet connection and a RetroAchievements.org account. The same game file: it's the
+  one RetroAchievements links Wario Land II's set to.
 - Nothing else: on its first start the app reads the title theme, the title screen and the font from your game file
   (about a second).
 
 ## Install
-1. Download `Wario.Land.2.Dual.0.13.apk` from the Assets of the latest release:
+1. Download `Wario.Land.2.Dual.0.16.apk` from the Assets of the latest release:
    <https://github.com/Nihilspire/Warioland-II-Dual/releases/latest>
 2. Open it on the device. The first time, Android asks you to allow installs from the app you opened it with (your
    browser or file manager).
@@ -137,6 +142,8 @@ Outside a stage (title, stage select, cards, scenes) the Link screen shows the g
 - **CONTROLS:** TOUCH PAD, PAD OPACITY, CONTROLLER BUTTONS.
 - **SOUND:** GAME SOUND, MENU MUSIC (the game's title theme, or OFF).
 - **GAMEPLAY:** NO SLOWDOWN (ON: the game runs at full speed where the Game Boy slowed down), ALT ROUTE NOTES (OFF).
+- **RETROACHIEVEMENTS:** ON or OFF (OFF), LOG IN or LOG OUT, ACHIEVEMENTS; under them, who's logged in and how many of
+  the set's achievements you have (see RetroAchievements).
 - **SYSTEM:** CHANGE ROM, SKIP LAUNCHER, READ THE ROM AGAIN.
 
 ## Saves
@@ -144,7 +151,36 @@ Outside a stage (title, stage select, cards, scenes) the Link screen shows the g
 - **CONTINUE** starts where you left off: the app saves your place when it goes to the background.
 - **SAVE STATES:** four slots, each with a picture and the date. Press SAVE or LOAD, then again to confirm.
 - **Quick save and load** (L2 / R2) use a separate slot.
-- **Pause menu:** RESUME, SAVE STATES, RESTART STAGE, SETTINGS, RESET, QUIT TO TITLE.
+- **Pause menu:** RESUME, SAVE STATES, ACHIEVEMENTS (while a set is loaded), RESTART STAGE, SETTINGS, RESET, QUIT TO
+  TITLE.
+
+## RetroAchievements
+SETTINGS > RETROACHIEVEMENTS: turn it ON, then LOG IN with your RetroAchievements.org name and password.
+- **Softcore only.** Save states, fast forward, NO SLOWDOWN and the rest all stay usable; hardcore isn't offered.
+- **The game file:** *Wario Land II* (USA, Europe), the one the app is made for, is the file RetroAchievements links the
+  set to. With another file the game says there are no achievements for it.
+- **Your password** is typed into the app's own box and sent once, over HTTPS, to retroachievements.org. The app keeps
+  only the login token it gets back. LOG OUT forgets it.
+- **What's sent to retroachievements.org:** your user name and token, the game's fingerprint (a hash of the ROM, not
+  the ROM), each achievement you unlock, and while you play, every couple of minutes, what you're doing in the game
+  (rich presence). Nothing is sent while RETROACHIEVEMENTS is OFF.
+- **Pictures:** the first time the set loads, each achievement's badge and the game's icon are downloaded from
+  media.retroachievements.org (nothing of yours is sent with them) and kept on the device. A picture that couldn't be
+  downloaded is tried again later.
+- **ACHIEVEMENTS:** in the pause menu and SETTINGS > RETROACHIEVEMENTS once the set is loaded. The whole set in groups
+  (recently unlocked, almost there, locked, unlocked), each with its badge (grey until you have it), points,
+  description, the date you got it or how far along you are, whether it's missable, and, once you have it, how many
+  players have it too. Up / down moves a row, left / right a group; the list scrolls by finger too.
+- **RetroAchievements' own warning:** RetroAchievements adds an entry of its own to the set for apps it doesn't list,
+  "Warning: Unknown Emulator" (0 points; it says hardcore can't be earned, and this app is softcore only anyway). The
+  app leaves it out of the list, the counts and the messages, so the numbers are the set's own.
+- **Messages:** an unlock shows at the top of the game picture with its badge, title and points; so do the set loading
+  (how many you have), going offline and coming back.
+- **Progress** toward counted achievements is saved with each save state and comes back when you load it, also when the
+  state loads before the set has arrived (CONTINUE right after the app starts, or with no connection): it goes in once
+  the set loads.
+- **Offline:** an unlock still shows, and is sent when the connection comes back.
+- **Wario Land 2 Link** has none of this: RetroArch, which runs the game there, has RetroAchievements itself.
 
 ## Known issues
 - **Wario Land 2 Link** is checked on the PC against RetroArch 1.22.2 only so far, not yet on a handheld.
@@ -153,17 +189,21 @@ Outside a stage (title, stage select, cards, scenes) the Link screen shows the g
 - WIDE VIEW: enemies wake a little way into the side rather than right at its outer edge; the rare object the game
   draws into the background shows as plain level in the sides.
 - The coin counter in the wide picture's corner is cut at the screen's bottom edge, as the game cuts its own.
+- RetroAchievements: unlocks made offline wait in memory; if the app is closed before the connection comes back, they
+  aren't sent. Checked on the PC against a stand-in server only so far, not yet on a handheld with a real account.
 
 ## Source and licence
 Wario Land 2 Dual and Link are free software under the GNU General Public License, version 2 (the licence of the
-gambatte core the Dual is built on). The sources are beside the APKs: `Wario.Land.2.Dual.0.13.source.zip` for the Dual
-0.13 build, and `Wario.Land.2.Link.0.2.source.zip` for the Link 0.2 build (this repository as released). Building is in
+gambatte core the Dual is built on). The sources are beside the APKs: `Wario.Land.2.Dual.0.16.source.zip` for the Dual
+0.16 build, and `Wario.Land.2.Link.0.2.source.zip` for the Link 0.2 build (this repository as released). Building is in
 `DEVELOPMENT.md`; the Link app's own notes are in `linkapp/README.md`.
 
 ## Credits
 - **Emulation:** gambatte by sinamas and contributors, libretro port (GPL-2.0, <https://github.com/libretro/gambatte-libretro>),
   with this project's patch for the wide view.
 - **Wide view, map, RAM map and route notes:** this project's own work from the game's ROM and RAM.
+- **RetroAchievements:** rcheevos by the RetroAchievements team (MIT, <https://github.com/RetroAchievements/rcheevos>).
+  This app isn't affiliated with RetroAchievements.org.
 - **Link:** talks to RetroArch (<https://www.retroarch.com>) through its network commands; not affiliated with RetroArch
   or libretro.
 

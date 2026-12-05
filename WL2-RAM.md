@@ -86,6 +86,7 @@ scroll (below), and a few 2 x 2 tile pictures objects draw into the BG map (abou
 | Where | What | How |
 |---|---|---|
 | 4-1 and ?2-3 (train) | An LYC handler in WRAM (`$CA1D`, `$CA2D`) sets SCY `$70` and a moving SCX partway down the frame for the wheels and track | trace |
+| 4-1's roof (upper sections) | The top 16 lines are clouds with their own scroll; the level starts below them, so line 0 is not the level's scroll | `tests/rooftest.py` (0.16) |
 | ?4-4 and others | Animated tiles (electric blocks, waterfalls) are copied into VRAM across many lines of the visible frame | the WIDE VIEW self-check (`tests/widetest.py`) |
 
 ## Objects

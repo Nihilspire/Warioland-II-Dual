@@ -16,11 +16,12 @@ records the title theme, the title screen and the Chapter 1 card's tiles (font a
 ```
 app/
   src/com/jack/wl2dual/   MainActivity (frame loop, bridges Host and LinkBridge, saves, RESTART STAGE), Gb (constants),
-                          GameView (picture, borders, HUD), RomGfx (ROM + the font from card.bin), DualLayout, PanelGeom,
-                          PanelArrow, FrameQueue, TouchPadView, BezelTheme, AudioOut, VSync, Native
+                          GameView (picture, borders, HUD, RA's cards), RomGfx (ROM + the font from card.bin), DualLayout,
+                          PanelGeom, PanelArrow, FrameQueue, TouchPadView, BezelTheme, AudioOut, VSync, Native,
+                          Ra (RetroAchievements: network, login, pictures, list; Secret of Mana Dual's)
   assets/menu/            launcher and pause menu (menu.js, gbgfx.js)
   assets/link/            the Link page (link.js, gbgfx.js)
-  assets/licenses/        gambatte-GPLv2.txt
+  assets/licenses/        gambatte-GPLv2.txt, rcheevos-MIT.txt
   res/                    the adaptive icon (tools/make_icon.py coin app/res; drawn from scratch, no game art)
 linkapp/                  Wario Land 2 Link: the same Link page on its own, reading RetroArch (README.md there)
   src/com/jack/wl2link/   MainActivity (WebView, window.RA bridge, ROM picker), RetroArch (UDP transport)
@@ -29,6 +30,8 @@ native/
   wide.c                  WIDE VIEW (WL2-RAM.md "Widescreen")
   wake.c                  ENEMIES AT THE EDGE: a second object scan at the wide picture's edge (a patch in the core's ROM)
   extract.c               first-start capture: title.wav, title.bin, card.bin
+  ra.c, ra.h, rajni.c     RetroAchievements (0.14): rc_client glue, GBC memory map, state progress; rajni.c its JNI
+  rcheevos/               rcheevos 12.3.0 (MIT), Secret of Mana Dual's copy
   gbcore.c/.h, gbjni.c, gbglue.cpp, cxxrt.c, drive.c (desktop driver), Makefile, jni.map
   gambatte-dual.patch     Shantae Dual's patch + WIDE VIEW's per-line record (lineregs, linepal, vram0 + write log)
 tools/
@@ -49,6 +52,9 @@ tests/
   linktest.py             the Link page in headless Chromium from a dump (mock Native); linksheet.py: all its states
   menutest.py             launcher and pause menu in headless Chromium (mock Host); menusheet.py: one sheet of them
   linkfont.py             the font as RomGfx builds it, for the page tests
+  ra/                     RetroAchievements: jvm/ (the app's Java on the PC + mock server), ramap.c/.sh (memory map on
+                          the real core), mock/ (a made-up set under the ROM's real hash)
+  ramenutest.py           the RETROACHIEVEMENTS and ACHIEVEMENTS pages in headless Chromium
 ```
 
 ## This machine (Windows + WSL Ubuntu)
@@ -131,6 +137,13 @@ split. Before that fix a `shot` to the Renders folder was cut at the first space
 - **Link app:** `tests/ralinktest.py [--stages=..]` (mock RetroArch `tests/mock_ra.py`, every stage against the Dual's
   page, setup screen, OPTIONS; 383 checks). Live on Windows: `py tests\ra_bridge.py ROM SRM OUT` (real RetroArch +
   network RetroPad, the page on 127.0.0.1:8765), `tests/ra_compare.py`, `tests/ra_state.py` (linkapp/README.md).
+- **RetroAchievements (0.14, Dual Playbook 13):** `tests/ra/jvm/jvm.sh` (Ra.java + Native.java on WSL's OpenJDK 25 under
+  -Xcheck:jni, over a PC build of rajni.c + ra.c + rcheevos with `testlib.c` standing in for the core, against
+  `mockserver.py`: never RA's server; 109 checks + the page JSON's 9; 0.15's case: CONTINUE offline, the menu's retry,
+  a save still carrying the progress). `tests/ra/ramap.sh` (ra.c's GBC addresses against the real core over the user's
+  save and corpus states, RetroArch's fixed banks, and a tally of SVBK / the ROM bank at frame ends; 44 checks). `tests/ramenutest.py` (the pages at 5 sizes, 9
+  login/set states, made-up pictures on `/ra-test/`; 285 checks; shots in `$WL2_WORK/menu/ra`). The mock set
+  (`tests/ra/mock`) is under the ROM's real hash `b7598a51e0acc0d74ca8f464826371ed` (RA game 14221, console 6).
 - Not ported from Shantae yet: paneltest, savestatetest, linkstatetest, framequeuetest (their files are here, unadapted).
 
 ## Standing rules (from the playbook and the user)
@@ -142,7 +155,9 @@ split. Before that fix a `shot` to the Renders folder was cut at the first space
 ## Worth knowing before editing
 - **WIDE VIEW reads what each line was drawn with**, not the state at the frame's end: the core records LCD registers,
   colours and a VRAM write log per line (`gbx_lineregs`, `gbx_linepal`, `gbx_vram0`, `gbx_vramlog`). Without that the
-  train's band, ?4-4's electric blocks and every waterfall come out a frame wrong.
+  train's band, ?4-4's electric blocks and every waterfall come out a frame wrong. **The level is the scroll most lines
+  share** (0.16); lines more than 16 px off it are bands drawn from the hardware's wrapping BG map (the track under the
+  train, the clouds over 4-1's roof). The corpus has no roof states: `tests/rooftest.py` uses the room sweep's.
 - **The level map is in save RAM**, so `gb_sram()` must be the full 32 KB. The battery save (`wl2.srm`) is the whole 32 KB
   too, as other emulators write it (the user's `.srm` drops in).
 - **Objects:** snapshot at `08:72B1` (draw list built), handed over at `$FFE8` (OAM DMA). Drawn only within the game's own
@@ -165,7 +180,18 @@ split. Before that fix a `shot` to the Renders folder was cut at the first space
   The app applies the setting on the emulation thread (MainActivity's loop, `wakeEdge`).
 - The MAP's ? and the report card are page-only (ROM through `N.rom`, RAM through `N.mem`): link.js "the stage's treasure
   door and secret exit", "TIME ATTACK", "REPORT CARD". Stored: `w2.reveal` (stages shown), `w2.ta`, `w2.cards`.
-
+- **RetroAchievements (0.14)** follows Dual Playbook 13 and Secret of Mana Dual 0.34 (softcore only, off by default, the
+  player's own login, only the token kept). gbjni.c calls `wl2_ra_frame` after `gb_run`, `wl2_ra_live` at load/unload,
+  `wl2_ra_reset`, and `wl2_ra_state_saved/loaded(path)` after a state, which keep the progress in `<state>.ra` beside it.
+  RA's GBC addresses as RetroArch's gambatte gives them (its memory descriptors through rcheevos' rc_libretro.c; 0.15,
+  as Shantae Dual 0.61): fixed banks, not the CPU's. `$0000-$7FFF` ROM banks 0 and 1, `$8000` VRAM bank 0, `$A000-$BFFF`
+  battery RAM bank 0, `$C000`/`$D000` WRAM banks 0/1 whatever SVBK says, `$FE00-$FE9F` and `$FF00-$FFFF` the core's own,
+  `0x10000-0x15FFF` WRAM banks 2-7; nothing at `$FEA0-$FEFF` or from `0x16000` (RetroArch's save-data descriptor never
+  reaches battery RAM banks 1-3; 0.14 answered them there). Wario Land II had SVBK 0 and ROM bank 1 at every one of 50
+  states' frame ends, so the fixed banks read what the CPU did there. A state's progress waiting for its set survives an
+  unload (the menu's retry; 0.15): only live 0, a reset or another state's load drop it. Read only inside a frame (zeros outside: rc_client checks addresses at load). ENEMIES AT THE
+  EDGE's ROM patch shows to ROM reads; the playtest codes are allowed (softcore). Text through `Ra.plain` (the game's
+  font: capitals, digits, `. , / ' : - % ! & ? " + ( ) = < > # *`). Cards at the top of the picture (GameView.drawCard).
 ## Open issues / awaiting device check
 - **On the Retroid Pocket Duo (Android 16), Nov 30:** 0.1 played by the user (first start, 1-1, 1-2); 0.2 and 0.3 checked
   by Claude in the user's own game: launcher and pause menu in the card theme, the large quiet logo, CONTINUE, WIDE VIEW
@@ -191,6 +217,17 @@ split. Before that fix a `shot` to the Renders folder was cut at the first space
 - Not built yet (options for the user): see the README's "Ideas".
 
 ## Version history
+- 0.16 (2026-12-04): WIDE VIEW on 4-1's roof (the user: "In the train level, when on top of the train the wide
+  rendering breaks"): the level's scroll is the one most lines share, not line 0's, which there is the clouds' band.
+  `tests/rooftest.py` (24 checks; 0.15 fails 4 of them); widetest over all 51 stages identical to 0.15. Not installed.
+- 0.15 (2026-12-04): RetroAchievements fixes (the user: "Yes, make 0.15"). A state's progress waiting for its set (CONTINUE
+  offline) survives the menu's retry, which unloads first (0.14 dropped it there, so the counts started again; Portrait
+  of Ruin Dual 0.31 and Secret of Mana Dual 0.36 had the fix). RA's memory map now RetroArch's fixed banks, with nothing
+  from 0x16000 (Shantae Dual 0.61's finding). PC-tested (jvm.sh 109, ramap.sh 44 and 550 over 50 states, ramenutest.py
+  285); installed on the Retroid Dec 4 20:13, not tried there yet.
+- 0.14 (2026-12-04): RetroAchievements, softcore (Dual Playbook 13, after Secret of Mana Dual 0.34): SETTINGS >
+  RETROACHIEVEMENTS (ON/OFF, LOG IN/OUT), ACHIEVEMENTS in the pause menu, cards over the game, progress with states,
+  INTERNET permission. PC-tested (jvm.sh, ramap.sh, ramenutest.py); installed on the Retroid Dec 4, not tried there yet.
 - Link 0.2 (2026-12-04): the launcher's island scene behind the setup screen only (the user: "Just the setup screen");
   scene.js added to the Link's page by build_link_apk.sh; setup checked at 5 sizes (393 checks).
 - Link 0.1 (2026-12-04): first Wario Land 2 Link (RetroArch nightly + Gambatte over network commands), from Shantae
