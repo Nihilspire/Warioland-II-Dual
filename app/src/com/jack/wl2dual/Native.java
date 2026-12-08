@@ -6,6 +6,8 @@ import java.nio.ByteBuffer;
 public final class Native {
     static { System.loadLibrary("wl2dual"); }
     private Native() {}
+    /** 0.17: a crash in native code writes its report to path before Android ends the app (native/crashlog.c). */
+    public static native void crashInstall(String path);
     public static native int init(String sysDir, String saveDir);
     public static native int load(String romPath);
     public static native void unload();

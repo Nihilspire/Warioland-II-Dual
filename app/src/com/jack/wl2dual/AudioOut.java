@@ -10,7 +10,7 @@ import android.media.AudioTrack;
  */
 final class AudioOut {
     private final AudioTrack track;
-    final int rate, bufFrames;
+    final int rate, bufFrames, minBytes;
     private long written;              // frames written
     private final short[] out = new short[16384];
     private double phase;              // position between input frames
@@ -20,7 +20,8 @@ final class AudioOut {
     AudioOut(int rate) {
         this.rate = rate;
         int min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-        int bytes = Math.max(min * 2, rate * 4 * 80 / 1000);          // ~80 ms
+        minBytes = min;
+        int bytes = bufferBytes(rate, min);
         track = new AudioTrack(AudioManager.STREAM_MUSIC, rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT,
                 bytes, AudioTrack.MODE_STREAM);
         bufFrames = bytes / 4;
@@ -28,6 +29,22 @@ final class AudioOut {
         short[] z = new short[bufFrames];             // half the buffer in frames x2 channels
         int w = track.write(z, 0, z.length);
         written = w > 0 ? w / 2 : 0;
+    }
+
+    /** About 80 ms, at least twice the device's minimum, in whole stereo frames (4 bytes). 0.18: the MagicX One35's report
+     *  ("Invalid audio buffer size"): at the core's 32768 Hz, 80 ms is 10485 bytes, not a whole number of frames, and that
+     *  device's minimum was small enough (or an error, negative) for it to be the size asked for. Android refuses a size that
+     *  isn't a multiple of the frame size. */
+    static int bufferBytes(int rate, int min) {
+        int bytes = Math.max(min > 0 ? min * 2 : 0, rate * 4 * 80 / 1000);
+        return (bytes + 3) & ~3;
+    }
+
+    /** For a crash report (0.17): the track's size and state. */
+    String describe() {
+        int st = -1; try { st = track.getState(); } catch (Exception ignored) {}
+        return "AudioTrack " + rate + " Hz, buffer " + bufFrames * 4 + " bytes (device minimum " + minBytes + "), state "
+                + (st == AudioTrack.STATE_INITIALIZED ? "ready" : st == AudioTrack.STATE_UNINITIALIZED ? "NOT READY" : String.valueOf(st));
     }
 
     void play() { try { track.play(); } catch (Exception ignored) {} }

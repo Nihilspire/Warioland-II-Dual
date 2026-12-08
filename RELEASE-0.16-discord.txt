@@ -1,0 +1,32 @@
+DISCORD POST FOR WARIO LAND 2 DUAL 0.16 (2026-12-04). Only what changed since 0.13, the last release on GitHub, laid out like RELEASE-discord.txt.
+
+How to post:
+- Post the two messages in order, each on its own.
+- Copy only the text between a "=====" line and the next "-----" or "=====" line.
+- Each message is well under Discord's 2,000 characters.
+- No clips of 0.16 have been filmed. The "----- GIF -----" line says what one could show, if you want to add one.
+
+===== MESSAGE 1 of 2 =====
+# Wario Land 2 Dual 0.16: RetroAchievements
+## New: RetroAchievements (softcore)
+Log in with your RetroAchievements.org account and earn Wario Land II's achievements as you play. Turn it on in **SETTINGS > RETROACHIEVEMENTS** (it starts off).
+- **Softcore only.** Save states, fast forward and no slowdown all still work.
+- **ACHIEVEMENTS** is in the pause menu. Each one shows its badge, points and progress, the date you got it, whether it's missable, and how many players have it.
+- Unlocks pop up at the top of the game. Unlocks made offline are sent when you're back online.
+- Progress toward counted achievements is saved with your save states and comes back when you load one.
+- The app now asks for internet access, its only permission. Nothing is sent while RetroAchievements is off.
+----- GIF -----
+Shows: an unlock popping up over the game, then the ACHIEVEMENTS list. (Not filmed; it needs a real account on the device.)
+===== MESSAGE 2 of 2 =====
+## Fixed
+- **Wide view on top of the train (4-1):** the sides showed broken strips while Wario was on the roof. Now the roof and coins carry on into the sides, with the clouds along the top.
+
+## Known issues
+- RetroAchievements and the train fix have only been checked on the PC so far.
+- If you close the app before the connection comes back, unlocks made offline aren't sent.
+
+## Download
+`Wario.Land.2.Dual.0.16.apk`: <https://github.com/Nihilspire/Warioland-II-Dual/releases/latest>
+Install it over 0.13. Your saves stay.
+-# RetroAchievements uses rcheevos (MIT). Not affiliated with RetroAchievements.org or Nintendo.
+===== END =====

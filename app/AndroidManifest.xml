@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.jack.wl2dual"
-    android:versionCode="16"
-    android:versionName="0.16">
+    android:versionCode="20"
+    android:versionName="0.20">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="33" />
     <!-- RetroAchievements (0.14, softcore, off until the player turns it on): the app's only permission -->
     <uses-permission android:name="android.permission.INTERNET" />

@@ -12,7 +12,8 @@ set -euo pipefail
 V=${1:?Link version, e.g. 0.2}
 OUT=${2:-$HOME/wl2-release/tree}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-ZIP="$HERE/../Wario Land 2 Link $V source.zip"
+# ZIP= another source zip of the same tree, e.g. the Dual's when only the Dual changed (v0.16: Link still 0.2)
+ZIP=${ZIP:-"$HERE/../Wario Land 2 Link $V source.zip"}
 [ -f "$ZIP" ] || { echo "no source zip: $ZIP"; exit 1; }
 grep -q "Link $V" "$HERE/RELEASE.md" || { echo "RELEASE.md doesn't name Link $V"; exit 1; }
 

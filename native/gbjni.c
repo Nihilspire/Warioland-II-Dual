@@ -6,28 +6,39 @@
 #include <android/log.h>
 #include "gbcore.h"
 #include "ra.h"
+#include "crashlog.h"
 
 #define J(name) Java_com_jack_wl2dual_Native_##name
 #define EXPORT __attribute__((visibility("default")))
+#define W(s) crashlog_where(s)   /* what the app is doing, for a crash report (0.17, crashlog.h) */
 
 void gb_log(const char *m) { __android_log_write(ANDROID_LOG_INFO, "WL2Dual", m); }
 
 static int16_t abuf[16384];
 
+/* 0.17: a native crash writes its report to path (CrashReport.java reads it at the next start). */
+EXPORT void J(crashInstall)(JNIEnv *e, jclass c, jstring path) {
+  const char *p = (*e)->GetStringUTFChars(e, path, 0); crashlog_install(p); (*e)->ReleaseStringUTFChars(e, path, p);
+}
 EXPORT jint J(init)(JNIEnv *e, jclass c, jstring sys, jstring save) {
+  W("starting the core (init)");
   const char *a = (*e)->GetStringUTFChars(e, sys, 0), *b = (*e)->GetStringUTFChars(e, save, 0);
   int r = gb_init(a, b);
   (*e)->ReleaseStringUTFChars(e, sys, a); (*e)->ReleaseStringUTFChars(e, save, b);
+  W("idle after init");
   return r;
 }
 EXPORT jint J(load)(JNIEnv *e, jclass c, jstring path) {
+  W("loading the ROM");
   const char *p = (*e)->GetStringUTFChars(e, path, 0); int r = gb_load(p);
   (*e)->ReleaseStringUTFChars(e, path, p);
+  W("starting RetroAchievements' watch (after the ROM loaded)");
   if (r == 0) wl2_ra_live(1);   /* RetroAchievements (0.14): only runFrame's frames are looked at */
+  W("idle after loading the ROM");
   return r;
 }
-EXPORT void J(unload)(JNIEnv *e, jclass c) { wl2_ra_live(0); gb_unload(); }
-EXPORT void J(reset)(JNIEnv *e, jclass c) { gb_reset(); wl2_ra_reset(); }
+EXPORT void J(unload)(JNIEnv *e, jclass c) { W("unloading the ROM"); wl2_ra_live(0); gb_unload(); W("idle, no ROM"); }
+EXPORT void J(reset)(JNIEnv *e, jclass c) { W("resetting the game"); gb_reset(); wl2_ra_reset(); W("idle after a reset"); }
 EXPORT jdouble J(fps)(JNIEnv *e, jclass c) { return gb_fps(); }
 EXPORT jdouble J(rate)(JNIEnv *e, jclass c) { return gb_rate(); }
 EXPORT void J(setOverclock)(JNIEnv *e, jclass c, jboolean on) { gb_set_overclock(on); }
@@ -40,19 +51,24 @@ EXPORT void J(setOption)(JNIEnv *e, jclass c, jstring k, jstring v) {
  * Returns (w << 16 | h) when a new picture was produced, else 0. */
 EXPORT jint J(runFrame)(JNIEnv *e, jclass c, jint pad, jobject dst) {
   gb_set_pad((unsigned)pad);
+  W("running a frame (the core and WIDE VIEW)");
   gb_run();
+  crashlog_frames++;
+  W("RetroAchievements' check after a frame");
   wl2_ra_frame();   /* RetroAchievements (0.14): the whole frame, on this (the emulation) thread */
+  W("copying a frame's picture");
   int w, h, fresh; const uint16_t *fb = gb_frame(&w, &h, &fresh);
-  if (!fresh || !dst) return 0;
+  if (!fresh || !dst) { W("between frames"); return 0; }
   void *d = (*e)->GetDirectBufferAddress(e, dst); jlong cap = (*e)->GetDirectBufferCapacity(e, dst);
-  if (!d || cap < (jlong)w * h * 2) return 0;
+  if (!d || cap < (jlong)w * h * 2) { W("between frames"); return 0; }
   memcpy(d, fb, (size_t)w * h * 2);
+  W("between frames");
   return (w << 16) | h;
 }
 EXPORT jint J(backend)(JNIEnv *e, jclass c) { return gb_backend(); }
-EXPORT void J(view)(JNIEnv *e, jclass c, jint width, jint height) { gb_view(width, height); }
+EXPORT void J(view)(JNIEnv *e, jclass c, jint width, jint height) { W("changing WIDE VIEW's width"); gb_view(width, height); W("between frames"); }
 /* ENEMIES AT THE EDGE (wake.c): 1 if the patch is in. Call between frames (the emulation thread). */
-EXPORT jint J(wake)(JNIEnv *e, jclass c, jboolean on) { return gb_wake(on ? 1 : 0); }
+EXPORT jint J(wake)(JNIEnv *e, jclass c, jboolean on) { W("turning ENEMIES AT THE EDGE on or off"); int r = gb_wake(on ? 1 : 0); W("between frames"); return r; }
 EXPORT jint J(audio)(JNIEnv *e, jclass c, jshortArray out) {
   int max = (*e)->GetArrayLength(e, out); if (max > 16384) max = 16384;
   int n = gb_audio(abuf, max);
@@ -102,24 +118,26 @@ EXPORT void J(video)(JNIEnv *e, jclass c, jbyteArray out) {
   (*e)->SetByteArrayRegion(e, out, 0, GB_SNAP_LEN, (const jbyte *)b);
 }
 EXPORT jint J(stateSave)(JNIEnv *e, jclass c, jstring path) {
-  size_t n = gb_state_size(); if (!n) return -1;
+  W("saving a state");
+  size_t n = gb_state_size(); if (!n) { W("between frames"); return -1; }
   void *buf = malloc(n); int ok = gb_state_save(buf, n);
   const char *p = (*e)->GetStringUTFChars(e, path, 0);
   FILE *f = ok ? fopen(p, "wb") : NULL; int r = -2;
   if (f) { r = fwrite(buf, 1, n, f) == n ? 0 : -3; fclose(f); }
-  if (r == 0) wl2_ra_state_saved(p);   /* RetroAchievements' counts beside it, "<state>.ra" (0.14) */
-  (*e)->ReleaseStringUTFChars(e, path, p); free(buf); return r;
+  if (r == 0) { W("saving a state's RetroAchievements progress"); wl2_ra_state_saved(p); }   /* RetroAchievements' counts beside it, "<state>.ra" (0.14) */
+  (*e)->ReleaseStringUTFChars(e, path, p); free(buf); W("between frames"); return r;
 }
 EXPORT jint J(stateLoad)(JNIEnv *e, jclass c, jstring path) {
+  W("loading a state");
   const char *p = (*e)->GetStringUTFChars(e, path, 0);
   FILE *f = fopen(p, "rb");
-  if (!f) { (*e)->ReleaseStringUTFChars(e, path, p); return -1; }
+  if (!f) { (*e)->ReleaseStringUTFChars(e, path, p); W("between frames"); return -1; }
   fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
   void *buf = malloc(n); int r = -2;
   if (fread(buf, 1, n, f) == (size_t)n) r = gb_state_load(buf, n) ? 0 : -3;
   fclose(f); free(buf);
-  if (r == 0) wl2_ra_state_loaded(p);   /* its counts back, or every count starts again (0.14) */
-  (*e)->ReleaseStringUTFChars(e, path, p); return r;
+  if (r == 0) { W("loading a state's RetroAchievements progress"); wl2_ra_state_loaded(p); }   /* its counts back, or every count starts again (0.14) */
+  (*e)->ReleaseStringUTFChars(e, path, p); W("between frames"); return r;
 }
 
 /* ---- first-start asset extraction: files are written into dir as they arrive ---- */
@@ -140,14 +158,17 @@ EXPORT jint J(extract)(JNIEnv *e, jclass c, jstring dir) {
   snprintf(extractDir, sizeof extractDir, "%s", p);
   (*e)->ReleaseStringUTFChars(e, dir, p);
   extractPct = 0;
+  W("the first-start capture (title theme, title screen, font)");
   int r = gb_extract(exSink, exProgress, NULL);
+  W("idle after the first-start capture");
   extractPct = r == 0 ? 100 : -1;
   return r;
 }
 EXPORT jint J(extractProgress)(JNIEnv *e, jclass c) { return extractPct; }
 EXPORT jint J(sramLoad)(JNIEnv *e, jclass c, jstring path) {
+  W("loading the battery save");
   const char *p = (*e)->GetStringUTFChars(e, path, 0); int r = gb_sram_load(p);
-  (*e)->ReleaseStringUTFChars(e, path, p); return r;
+  (*e)->ReleaseStringUTFChars(e, path, p); W("between frames"); return r;
 }
 EXPORT jint J(sramSave)(JNIEnv *e, jclass c, jstring path, jboolean force) {
   const char *p = (*e)->GetStringUTFChars(e, path, 0); int r = gb_sram_save(p, force);

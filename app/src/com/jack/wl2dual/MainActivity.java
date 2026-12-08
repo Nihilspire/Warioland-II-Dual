@@ -36,6 +36,7 @@ import android.widget.FrameLayout;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -50,7 +51,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.zip.CRC32;
 
 public class MainActivity extends Activity {
-    static final String VERSION = "0.16";
+    static final String VERSION = "0.20";
     static String version() { return VERSION; }
     static final int PICK_ROM = 1;
 
@@ -88,6 +89,11 @@ public class MainActivity extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         prefs = getSharedPreferences("wl2dual", MODE_PRIVATE);
+        // 0.17: what went wrong last run. A trail of this run's steps; a Java or native crash writes its own file
+        final boolean freshRun = CrashReport.begin(new File(getFilesDir(), "crash"), "start: Wario Land 2 Dual " + VERSION
+                + ", pid " + android.os.Process.myPid() + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT
+                + "), " + Build.MANUFACTURER + " " + Build.MODEL);
+        if (freshRun) CrashReport.installJavaHandler();
         romFile = new File(getFilesDir(), "rom.gbc");
         assetDir = new File(getFilesDir(), "gameassets");
         assetDir.mkdirs();
@@ -99,7 +105,10 @@ public class MainActivity extends Activity {
         gfx.load(romFile);
         if (assetsReady()) gfx.loadFont(new File(assetDir, "card.bin"));
 
+        CrashReport.step("loading the native library");
+        Native.crashInstall(CrashReport.nativeFile.getAbsolutePath());
         Native.init(getFilesDir().getAbsolutePath(), getFilesDir().getAbsolutePath());
+        CrashReport.step("core started");
         applyCoreOptions();
         Native.setOverclock(prefs.getBoolean("overclock", true));
         // RetroAchievements, softcore only, off until the player turns it on (0.14)
@@ -138,17 +147,108 @@ public class MainActivity extends Activity {
 
         displays = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         displays.registerDisplayListener(new DisplayManager.DisplayListener() {
-            public void onDisplayAdded(int id) { updatePresentation(); }
-            public void onDisplayRemoved(int id) { updatePresentation(); }
+            public void onDisplayAdded(int id) { CrashReport.step("display " + id + " added"); updatePresentation(); }
+            public void onDisplayRemoved(int id) { CrashReport.step("display " + id + " removed"); updatePresentation(); }
             public void onDisplayChanged(int id) { root.requestLayout(); }
         }, ui);
         updatePresentation();
 
         emu = new Emu();
         emu.start();
+        CrashReport.step("launcher ready: layout " + prefs.getString("layout", "second") + ", "
+                + Native.backend() + " core, " + (displays.getDisplays().length) + " display(s)");
         if (prefs.getBoolean("skipLauncher", false) && romFile.exists() && new File(stateDir, "auto.st").exists())
             ui.post(new Runnable() { public void run() { startGame(true); } });     // menu art waits for the launcher
         else ensureAssets();
+        if (freshRun) checkLastRun();
+    }
+
+    // ------------------------------------------------------------------ what went wrong last run (0.17)
+    static final int PICK_REPORT_DIR = 2;
+    CrashReport.Report lastReport;
+
+    /** Off the UI thread: the last run's report, if it ended badly; then saved beside the ROM or the player asked. */
+    void checkLastRun() {
+        new Thread(new Runnable() { public void run() {
+            final CrashReport.Report r;
+            try { r = CrashCollect.run(MainActivity.this, prefs, romFile); }
+            catch (Throwable t) { CrashReport.step("the last run's report failed", t); return; }
+            if (r == null) return;
+            CrashReport.step("last run's report: " + r.fileName + " (" + r.headline + ")");
+            ui.postDelayed(new Runnable() { public void run() { onCrashReport(r); } }, 700);
+        } }, "crash-report").start();
+    }
+
+    void onCrashReport(CrashReport.Report r) {
+        if (isFinishing()) return;
+        lastReport = r;
+        Uri tree = reportTree();
+        if (tree != null) {
+            String err = saveBesideRom(tree, r);
+            if (err == null) { evalMenu("window.toast&&toast('CRASH REPORT SAVED BY THE ROM')"); return; }
+            CrashReport.step("report not saved beside the ROM: " + err);
+        }
+        showCrashDialog(r);
+    }
+
+    void showCrashDialog(final CrashReport.Report r) {
+        String where = r.saved != null ? "Android/data/" + getPackageName() + "/files/reports" : "the app's own storage";
+        try {
+            android.app.AlertDialog d = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Wario Land 2 Dual closed unexpectedly")
+                    .setMessage("Last time, the app stopped: " + r.headline + ".\n\nA report of what went wrong is saved in "
+                            + where + ".\n\nSave a copy next to your ROM, where it's easy to find and send? Pick the folder "
+                            + "your ROM is in; later reports will go there by themselves.")
+                    .setPositiveButton("Save next to ROM", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface di, int w) { pickReportFolder(); }
+                    })
+                    .setNegativeButton("Not now", null)
+                    .create();
+            d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+                public void onDismiss(android.content.DialogInterface di) { immersive(); if (menuOpen) menu.requestFocus(); else game.requestFocus(); }
+            });
+            d.show();
+        } catch (Exception e) { CrashReport.step("crash dialog not shown", e); }
+    }
+
+    void pickReportFolder() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        String rom = prefs.getString("romUri", null);
+        if (rom != null && Build.VERSION.SDK_INT >= 26) i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(rom));
+        try { startActivityForResult(i, PICK_REPORT_DIR); }
+        catch (Exception e) {
+            CrashReport.step("no folder picker", e);
+            evalMenu("window.toast&&toast('NO FOLDER PICKER ON THIS DEVICE')");
+        }
+    }
+
+    /** The folder the player picked for reports, while the app may still write there. */
+    Uri reportTree() {
+        String s = prefs.getString("reportTree", null);
+        if (s == null) return null;
+        Uri u = Uri.parse(s);
+        for (android.content.UriPermission p : getContentResolver().getPersistedUriPermissions())
+            if (p.getUri().equals(u) && p.isWritePermission()) return u;
+        prefs.edit().remove("reportTree").apply();
+        return null;
+    }
+
+    /** Null when written. */
+    String saveBesideRom(Uri tree, CrashReport.Report r) {
+        try {
+            android.content.ContentResolver cr = getContentResolver();
+            Uri dir = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
+            Uri f = android.provider.DocumentsContract.createDocument(cr, dir, "text/plain", r.fileName);
+            if (f == null) return "the folder refused a new file";
+            OutputStream o = cr.openOutputStream(f);
+            if (o == null) return "the new file can't be written";
+            o.write(r.text.getBytes("UTF-8"));
+            o.close();
+            CrashReport.step("report saved beside the ROM");
+            return null;
+        } catch (Exception e) { return e.toString(); }
     }
 
     /** Android frames the view that gets key focus while it isn't in touch mode (this theme: a thin green line), and the frame stays until the
@@ -166,7 +266,14 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         w.setBackgroundColor(0xFF000000);
         w.setWebViewClient(new WebViewClient());
-        w.setWebChromeClient(new WebChromeClient());
+        w.setWebChromeClient(new WebChromeClient() {
+            int errs;
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {      // 0.17: page errors in the trail
+                if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR && errs++ < 30)
+                    CrashReport.step("page error: " + m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
+                return false;
+            }
+        });
         w.setVerticalScrollBarEnabled(false);
         w.setFocusable(false);                    // controller focus lock: taps never move key focus here
         w.setFocusableInTouchMode(false);
@@ -179,6 +286,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        CrashReport.step(CrashReport.FG);
         resumed = true;
         immersive();
         if (started && !menuOpen) emu.setPaused(false);
@@ -188,6 +296,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        CrashReport.step(CrashReport.BG);
         resumed = false;
         emu.setPaused(true);
         evalMenu("window.musicStop&&musicStop()");
@@ -196,6 +305,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        CrashReport.step(CrashReport.CLOSED);
         if (presentation != null) presentation.dismiss();
         if (titleMusic != null) { titleMusic.release(); titleMusic = null; }
         emu.quit();
@@ -222,26 +332,35 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ game control
 
     void startGame(final boolean cont) {
+        CrashReport.step((cont ? "CONTINUE" : "START") + " pressed" + (!romFile.exists() ? " (no ROM)" : extracting ? " (still capturing)" : ""));
         if (!romFile.exists() || extracting) return;
+        if (importing) { toastMenu("CHECKING THE SAVE"); return; }     // 0.20: the check boot has the core
         playTitleMusic(false);
         emu.call(new Runnable() { public void run() {
-            if (Native.load(romFile.getAbsolutePath()) != 0) return;
-            Native.sramLoad(sramFile.getAbsolutePath());          // the game's own battery save
+            CrashReport.step("loading the ROM");
+            int lr = Native.load(romFile.getAbsolutePath());
+            CrashReport.step("ROM loaded: " + (lr == 0 ? "ok" : "FAILED " + lr));
+            if (lr != 0) return;
+            int sr = Native.sramLoad(sramFile.getAbsolutePath());          // the game's own battery save
+            CrashReport.step("battery save: " + sr);
             emu.newSession();
             devUsed = codeCoins;
             File auto = new File(stateDir, "auto.st");
-            if (cont && auto.exists()) Native.stateLoad(auto.getAbsolutePath());
+            if (cont && auto.exists()) CrashReport.step("CONTINUE's state loaded: " + Native.stateLoad(auto.getAbsolutePath()));
         } }, 4000);
         // RetroAchievements (0.14): the set for this ROM (fresh: no state, so the counts start again; a state brings
         // back its own as it loads, gbjni.c "<state>.ra")
+        CrashReport.step("RetroAchievements " + (ra.on() ? "on" : "off"));
         ra.gameStart(romFile.getAbsolutePath(), romKey(), !(cont && new File(stateDir, "auto.st").exists()), "");
         started = true;
         closeMenu();
         evalLink("window.onSession&&onSession()");
+        CrashReport.step("game running, waiting for its first picture");
     }
 
     void openMenu() {
         if (menuOpen) return;
+        CrashReport.step("pause menu opened");
         setPanel(false, false);     // the panel is above the menu
         emu.setPaused(true);
         menuOpen = true;
@@ -252,6 +371,7 @@ public class MainActivity extends Activity {
     }
 
     void closeMenu() {
+        CrashReport.step("menu closed");
         menuOpen = false;
         menu.setVisibility(View.GONE);
         evalMenu("window.musicStop&&musicStop()");
@@ -304,6 +424,7 @@ public class MainActivity extends Activity {
 
     void quitToLauncher() {
         boolean was = started;
+        CrashReport.step("quit to the launcher");
         started = false;          // stop frames and RAM reads first, then save and unload between frames
         ra.gameOver();
         setPanel(false, false);
@@ -600,10 +721,156 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** The picked file's own name (OpenableColumns), not the picker's id: 0.18 kept "msf:73883" from some pickers. */
+    String displayName(Uri u) {
+        try {
+            android.database.Cursor c = getContentResolver().query(u, new String[] { android.provider.OpenableColumns.DISPLAY_NAME }, null, null, null);
+            if (c != null) {
+                try { if (c.moveToFirst()) { String n = c.getString(0); if (n != null && n.length() > 0) return n; } }
+                finally { c.close(); }
+            }
+        } catch (Exception ignored) {}
+        String name = u.getLastPathSegment();
+        if (name != null && name.contains("/")) name = name.substring(name.lastIndexOf('/') + 1);
+        return name;
+    }
+
+    // ------------------------------------------------------------------ IMPORT SAVE / EXPORT SAVE (0.20, SaveFile.java)
+    static final int PICK_IMPORT = 3, PICK_EXPORT = 4;
+    volatile boolean importing;
+    byte[] importData;          // checked by the game, waiting for the player's yes
+    String importWhat;
+
+    void toastMenu(String m) { evalMenu("window.toast&&toast('" + m + "')"); }
+    File backupRoot() { return new File(getFilesDir(), SaveFile.BACKUPS); }
+
+    void pickImport() {
+        if (started) { toastMenu("QUIT TO TITLE FIRST"); return; }
+        if (!romFile.exists()) { toastMenu("SELECT THE ROM FIRST"); return; }
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try { startActivityForResult(i, PICK_IMPORT); } catch (Exception e) { toastMenu("NO FILE PICKER"); }
+    }
+
+    void pickExport() {
+        if (!sramFile.exists() && !started) { toastMenu("NO SAVE YET"); return; }
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/octet-stream");
+        i.putExtra(Intent.EXTRA_TITLE, SaveFile.exportName(prefs.getString("romName", null)));
+        try { startActivityForResult(i, PICK_EXPORT); } catch (Exception e) { toastMenu("NO FILE PICKER"); }
+    }
+
+    /** The picked file: read, unpacked if RetroArch compressed it, then booted in the core, where the game itself says
+     *  whether it is its save (SaveFile's notes). Off the UI thread; the check runs on the emulation thread. */
+    void importPicked(final Uri u) {
+        importing = true;
+        toastMenu("CHECKING THE SAVE");
+        new Thread(new Runnable() { public void run() {
+            String err = null; byte[] data = null; String what = null;
+            try {
+                InputStream in = getContentResolver().openInputStream(u);
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                byte[] buf = new byte[65536]; int n;
+                while ((n = in.read(buf)) > 0) { o.write(buf, 0, n); if (o.size() > (1 << 20)) break; }
+                in.close();
+                SaveFile.Parsed p = SaveFile.parse(o.toByteArray());
+                what = displayName(u) + ": " + o.size() + " bytes" + (p.note != null ? ", " + p.note : "");
+                if (p.error != null) err = p.error;
+                else {
+                    data = p.data;
+                    final byte[] d = data;
+                    final String[] r = { "COULD NOT CHECK IT" };
+                    emu.call(new Runnable() { public void run() { r[0] = gameCheck(d); } }, 15000);
+                    err = r[0];
+                }
+            } catch (Exception e) { err = "COULD NOT READ FILE"; what = String.valueOf(e); }
+            CrashReport.step("import: " + what + ": " + (err == null ? "the game keeps it" : err));
+            final String fErr = err; final byte[] fData = data; final String fWhat = what;
+            ui.post(new Runnable() { public void run() {
+                importing = false;
+                if (fErr != null) { toastMenu(fErr); return; }
+                importData = fData; importWhat = fWhat;
+                evalMenu("window.importAsk&&importAsk()");
+            } });
+        } }).start();
+    }
+
+    /** On the emulation thread, with no game running: the file booted for CHECK_FRAMES frames (the game checks its save
+     *  within 20 and rewrites any part that fails). Null when the game left save RAM bank 0 as the file has it. */
+    String gameCheck(byte[] data) {
+        if (started) return "QUIT TO TITLE FIRST";
+        File tmp = new File(getFilesDir(), "import-check.srm");
+        try {
+            SaveFile.writeSave(tmp, data);
+            if (Native.load(romFile.getAbsolutePath()) != 0) return "COULD NOT LOAD THE ROM";
+            try {
+                if (Native.sramLoad(tmp.getAbsolutePath()) != 0) return "COULD NOT CHECK IT";
+                for (int i = 0; i < SaveFile.CHECK_FRAMES; i++) Native.runFrame(0, null);
+                String bank0 = Native.mem("s0:A000:" + SaveFile.BANK0);
+                return SaveFile.gameKeeps(data, bank0) ? null : "THE GAME DOES NOT TAKE IT";
+            } finally { Native.unload(); }       // nothing written: the core never saves on its own (gbcore.c)
+        } catch (Exception e) { return "COULD NOT CHECK IT"; }
+        finally { tmp.delete(); }
+    }
+
+    /** The player said yes: the old save and every state go aside together (a state carries save RAM), then the file. */
+    void importConfirm() {
+        final byte[] data = importData; importData = null;
+        if (data == null || started) return;
+        try {
+            File aside = SaveFile.setAside(sramFile, stateDir, backupRoot(), "before import", System.currentTimeMillis());
+            SaveFile.writeSave(sramFile, data);
+            SaveFile.prune(backupRoot(), 3);
+            prefs.edit().remove("restartStage").apply();
+            CrashReport.step("save imported (" + importWhat + "); old save and states set aside: " + (aside == null ? "none" : aside.getName()));
+            toastMenu("SAVE IMPORTED");
+        } catch (Exception e) {
+            CrashReport.step("import failed", e);
+            toastMenu("COULD NOT IMPORT IT");
+        }
+        evalMenu("window.refresh&&refresh()");
+    }
+
+    void exportTo(final Uri u) {
+        new Thread(new Runnable() { public void run() {
+            String msg;
+            try {
+                if (started) emu.call(new Runnable() { public void run() { saveSram(true); } }, 3000);   // what's in play now
+                byte[] b = SaveFile.readAll(sramFile, SaveFile.SIZE + SaveFile.MAX_FOOTER);
+                OutputStream o = getContentResolver().openOutputStream(u, "w");
+                o.write(b); o.close();
+                msg = "SAVE EXPORTED";
+                CrashReport.step("save exported: " + b.length + " bytes as " + displayName(u));
+            } catch (Exception e) { msg = "COULD NOT EXPORT IT"; CrashReport.step("export failed", e); }
+            toastMenu(msg);
+        } }).start();
+    }
+
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == PICK_IMPORT || req == PICK_EXPORT) {
+            if (res != RESULT_OK || data == null || data.getData() == null) return;
+            if (req == PICK_IMPORT) importPicked(data.getData()); else exportTo(data.getData());
+            return;
+        }
+        if (req == PICK_REPORT_DIR) {          // 0.17: the folder for crash reports (the ROM's), kept for later ones
+            if (res != RESULT_OK || data == null || data.getData() == null) { CrashReport.step("report folder not picked"); return; }
+            Uri tree = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(tree,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                prefs.edit().putString("reportTree", tree.toString()).apply();
+            } catch (Exception e) { CrashReport.step("report folder not kept", e); }
+            String err = lastReport != null ? saveBesideRom(tree, lastReport) : null;
+            if (err != null) CrashReport.step("report not saved beside the ROM: " + err);
+            evalMenu("window.toast&&toast('" + (err == null ? "CRASH REPORT SAVED BY THE ROM" : "COULD NOT SAVE IT THERE") + "')");
+            return;
+        }
         if (req != PICK_ROM || res != RESULT_OK || data == null || data.getData() == null) { evalMenu("window.refresh&&refresh()"); return; }
         Uri u = data.getData();
+        prefs.edit().putString("romUri", u.toString()).apply();    // 0.17: where the report folder picker opens
         try {
             InputStream in = getContentResolver().openInputStream(u);
             File tmp = new File(getFilesDir(), "rom.tmp");
@@ -613,9 +880,9 @@ public class MainActivity extends Activity {
             in.close(); out.close();
             if (total < 0x8000 || total > 0x800000) { tmp.delete(); evalMenu("window.toast&&toast('NOT A GAME BOY ROM')"); return; }
             tmp.renameTo(romFile);
-            String name = u.getLastPathSegment();
-            if (name != null && name.contains("/")) name = name.substring(name.lastIndexOf('/') + 1);
+            String name = displayName(u);
             prefs.edit().putString("romName", name == null ? "rom.gbc" : name).apply();
+            CrashReport.step("ROM picked: " + total + " bytes");
             gfx.load(romFile);
             pad.invalidate();
             ensureAssets();
@@ -683,6 +950,8 @@ public class MainActivity extends Activity {
                 }
                 o.put("slots", slots);
                 o.put("ra", raJson());                                   // 0.14
+                o.put("hasSave", sramFile.exists());
+                o.put("importing", importing);
                 return o.toString();
             } catch (Exception e) { return "{}"; }
         }
@@ -698,6 +967,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String title() { return titleB64(); }
         @JavascriptInterface public String rom(int off, int len) { return romB64(off, len); }
         @JavascriptInterface public void pickRom() { ui.post(new Runnable() { public void run() { MainActivity.this.pickRom(); } }); }
+        // 0.20: saves in and out (SaveFile.java)
+        @JavascriptInterface public void importSave() { ui.post(new Runnable() { public void run() { if (!importing) pickImport(); } }); }
+        @JavascriptInterface public void importConfirm() { ui.post(new Runnable() { public void run() { MainActivity.this.importConfirm(); } }); }
+        @JavascriptInterface public void importCancel() { ui.post(new Runnable() { public void run() { importData = null; CrashReport.step("import: not taken"); } }); }
+        @JavascriptInterface public void exportSave() { ui.post(new Runnable() { public void run() { pickExport(); } }); }
         @JavascriptInterface public void start(final boolean cont) { ui.post(new Runnable() { public void run() { startGame(cont); } }); }
         @JavascriptInterface public void resume() { ui.post(new Runnable() { public void run() { if (started) closeMenu(); } }); }
         @JavascriptInterface public void reset() {
@@ -921,7 +1195,16 @@ public class MainActivity extends Activity {
             game.theme = null;
             double rate = Native.rate();
             if (audio != null) { audio.release(); audio = null; }
-            audio = new AudioOut((int) Math.round(rate > 0 ? rate : 48000));
+            CrashReport.step("starting the sound at " + rate + " Hz");
+            firstPicture = true;
+            try {
+                audio = new AudioOut((int) Math.round(rate > 0 ? rate : 48000));
+                CrashReport.step("sound: " + audio.describe());
+            } catch (Exception e) {            // 0.18: a device that refuses the track plays without sound, not closes
+                audio = null;
+                CrashReport.step("NO SOUND: the device refused the audio track", e);
+                return;
+            }
             if (!paused) audio.play();
         }
 
@@ -991,6 +1274,7 @@ public class MainActivity extends Activity {
                 int r = 0;
                 if (game.wantW > 0 && (game.wantW != viewW || game.wantH != viewH)) {
                     viewW = game.wantW; viewH = game.wantH;
+                    CrashReport.step("WIDE VIEW picture " + viewW + " x " + viewH);
                     Native.view(viewW, viewH);
                 }
                 int wake = wakeEdge ? 1 : 0;           // the core keeps it across ROM loads (gb_wake_reload)
@@ -1043,7 +1327,12 @@ public class MainActivity extends Activity {
             }
         }
 
+        private boolean firstPicture;
         private void publish(int w, int h) {
+            if (firstPicture) {
+                firstPicture = false;
+                CrashReport.step("first picture " + w + " x " + h + " in a " + game.getWidth() + " x " + game.getHeight() + " view");
+            }
             fw = w; fh = h;
             game.post(px, w, h);
         }
@@ -1208,6 +1497,7 @@ public class MainActivity extends Activity {
         if (extracting || started || !romFile.exists() || gfx.rom == null || assetsReady()) return;
         if (!Gb.isWl2(gfx.rom)) return;
         extracting = true;
+        CrashReport.step("first-start capture from the ROM");
         final String key = assetKey();
         evalMenu("window.refresh&&refresh()");
         emu.call(new Runnable() { public void run() {
@@ -1225,6 +1515,7 @@ public class MainActivity extends Activity {
                 if (r == 0) prefs.edit().putString("assetKey", key).apply();
                 if (r == 0) gfx.loadFont(new File(assetDir, "card.bin"));
                 extracting = false;
+                CrashReport.step("first-start capture: " + (r == 0 ? "ok" : "FAILED " + r));
                 final boolean ok = r == 0;
                 ui.post(new Runnable() { public void run() {
                     evalMenu("window.onAssets&&onAssets(" + ok + ")");

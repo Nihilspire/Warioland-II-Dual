@@ -144,6 +144,12 @@ split. Before that fix a `shot` to the Renders folder was cut at the first space
   save and corpus states, RetroArch's fixed banks, and a tally of SVBK / the ROM bank at frame ends; 44 checks). `tests/ramenutest.py` (the pages at 5 sizes, 9
   login/set states, made-up pictures on `/ra-test/`; 285 checks; shots in `$WL2_WORK/menu/ra`). The mock set
   (`tests/ra/mock`) is under the ROM's real hash `b7598a51e0acc0d74ca8f464826371ed` (RA game 14221, console 6).
+- **Crash reports (0.17):** `tests/crash/run.sh` (crashlog.c's handler on real crashes in child processes, 32 checks +
+  frames by name; CrashReport.java on the JVM, 27 checks). On a device: crash it on purpose only in a test build.
+- **Save import (0.20, Dual Playbook 16):** `tests/save/run.sh`: SaveFile.java on the JVM (30: sizes, footers,
+  RZIP v1/v2, export names, the old save and every state set aside byte for byte, pruning); `verdict.py`, the game's own
+  verdict on the real core as `MainActivity.gameCheck` runs it, NO SLOWDOWN on and off (24); `savemenutest.py`, the
+  SYSTEM page (22; pictures in `$WL2_WORK/save/menu`).
 - Not ported from Shantae yet: paneltest, savestatetest, linkstatetest, framequeuetest (their files are here, unadapted).
 
 ## Standing rules (from the playbook and the user)
@@ -192,6 +198,19 @@ split. Before that fix a `shot` to the Renders folder was cut at the first space
   unload (the menu's retry; 0.15): only live 0, a reset or another state's load drop it. Read only inside a frame (zeros outside: rc_client checks addresses at load). ENEMIES AT THE
   EDGE's ROM patch shows to ROM reads; the playtest codes are allowed (softcore). Text through `Ra.plain` (the game's
   font: capitals, digits, `. , / ' : - % ! & ? " + ( ) = < > # *`). Cards at the top of the picture (GameView.drawCard).
+- **Crash reports (0.17):** `CrashReport.step()` lines make the trail (`files/crash/trail.txt`, the last run's in
+  `trail-last.txt`): a few per action, never per frame. `[state] foreground/background/closed` from onResume/onPause/
+  onDestroy decide "gone while on screen". native/crashlog.c's `W()` markers in gbjni.c say what native code was doing.
+  Reports: `Android/data/com.jack.wl2dual/files/reports`, and the player's picked folder (pref `reportTree`, a persisted
+  tree grant; `romUri` aims the picker). Settings in a report come from CrashCollect.SETTINGS only: never add `raUser` or
+  `raToken`. Naming a native frame: `llvm-symbolizer --obj=<the APK's lib/arm64-v8a/libwl2dual.so> 0x<offset>`.
+- **IMPORT SAVE (0.20, Dual Playbook 16):** the game is the judge: `gameCheck` loads the ROM, puts the file in battery
+  RAM, runs 120 frames with no buttons and compares save RAM bank 0 with the file (the game checks its save within 20
+  frames and rewrites a failing block). Bank 1 is scratch; banks 2-3 are checked by the game too (scrambled, it resets
+  progress in bank 0), so bank 0 is the whole verdict. On yes, `SaveFile.setAside` moves `wl2.srm` and every file in
+  the states folder to `files/save-backups/<time> before import/` (newest 3), so CONTINUE or a slot can't bring the old
+  save back; the folders are a safety copy with no menu row. Launcher only; START waits for the check.
+
 ## Open issues / awaiting device check
 - **On the Retroid Pocket Duo (Android 16), Nov 30:** 0.1 played by the user (first start, 1-1, 1-2); 0.2 and 0.3 checked
   by Claude in the user's own game: launcher and pause menu in the card theme, the large quiet logo, CONTINUE, WIDE VIEW
@@ -217,9 +236,22 @@ split. Before that fix a `shot` to the Renders folder was cut at the first space
 - Not built yet (options for the user): see the README's "Ideas".
 
 ## Version history
+- 0.20 (2026-12-08): IMPORT SAVE / EXPORT SAVE (the user: "Can I import retroarch srm saves", "make sure wario
+  doesn't" have Secret of Mana's import trouble): the game's own verdict, RZIP v1, old save and states set aside, the ROM's
+  real name (OpenableColumns). Crash reports and save import made Dual Playbook chapters 15 and 16. tests/save 30 + 24 +
+  22. Installed Dec 8 14:00 on the ARBOR GT78_VN (over 0.17), not tried yet.
+- 0.18 (2026-12-08): the MagicX One35's crash on START, from 0.17's report: AudioTrack refused 10485 bytes (80 ms at
+  32768 Hz, not whole 4-byte frames; that device's minimum didn't win the max). `AudioOut.bufferBytes` rounds up to whole
+  frames; a refused track means no sound, not a crash. `tests/audio/run.sh` (85). Not on the One35 yet.
+- 0.17 (2026-12-08): what went wrong last run (the user: "Make the app write what went wrong last boot. Can we have it
+  write a txt file next to the rom as well?"), for a tester's MagicX One35 that closes on START. Report at the next start
+  (Java, native, Android's record, gone while on screen), in the app's reports folder and next to the ROM.
+  `tests/crash/run.sh` (32 + 27). Installed Dec 8 13:19 on an ARBOR GT78_VN (Android 12, MT6785, 960 x 640;
+  had 0.13), not tried there yet.
 - 0.16 (2026-12-04): WIDE VIEW on 4-1's roof (the user: "In the train level, when on top of the train the wide
   rendering breaks"): the level's scroll is the one most lines share, not line 0's, which there is the clouds' band.
-  `tests/rooftest.py` (24 checks; 0.15 fails 4 of them); widetest over all 51 stages identical to 0.15. Not installed.
+  `tests/rooftest.py` (24 checks; 0.15 fails 4 of them); widetest over all 51 stages identical to 0.15. Installed on
+  the Retroid Dec 4 21:13, not tried there yet.
 - 0.15 (2026-12-04): RetroAchievements fixes (the user: "Yes, make 0.15"). A state's progress waiting for its set (CONTINUE
   offline) survives the menu's retry, which unloads first (0.14 dropped it there, so the counts started again; Portrait
   of Ruin Dual 0.31 and Secret of Mana Dual 0.36 had the fix). RA's memory map now RetroArch's fixed banks, with nothing

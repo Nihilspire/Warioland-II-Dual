@@ -1,4 +1,4 @@
-# Wario Land 2 Dual 0.16 and Link 0.2
+# Wario Land 2 Dual 0.20 and Link 0.2
 
 *Wario Land II* (Game Boy Color, USA/Europe) on two screens: the game on the main screen, drawn wider than the Game
 Boy could, and a companion page (the Link screen) on the other. The Link screen shows a live map of the stage, what
@@ -10,7 +10,7 @@ Pick one. Both give you the Link screen; they differ in what runs the game.
 | | **Wario Land 2 Dual** | **Wario Land 2 Link** |
 |---|---|---|
 | What it is | Standalone: plays the game itself, with added features | A second-screen companion for the game running in **RetroArch** |
-| Download | `Wario.Land.2.Dual.0.16.apk` | `Wario.Land.2.Link.0.2.apk` |
+| Download | `Wario.Land.2.Dual.0.20.apk` | `Wario.Land.2.Link.0.2.apk` |
 | Runs the game | Its own built-in gambatte core | RetroArch nightly with the Gambatte core |
 | WIDE VIEW, ENEMIES AT THE EDGE, RESTART STAGE | Yes (they change how the game is drawn and played) | No (it only reads the game) |
 | Launcher, pause menu, touch pad, controller mapping | Its own | RetroArch's |
@@ -83,7 +83,7 @@ An unofficial fan project for Android. You need your own copy of the game: nothi
   (about a second).
 
 ## Install
-1. Download `Wario.Land.2.Dual.0.16.apk` from the Assets of the latest release:
+1. Download `Wario.Land.2.Dual.0.20.apk` from the Assets of the latest release:
    <https://github.com/Nihilspire/Warioland-II-Dual/releases/latest>
 2. Open it on the device. The first time, Android asks you to allow installs from the app you opened it with (your
    browser or file manager).
@@ -92,7 +92,7 @@ An unofficial fan project for Android. You need your own copy of the game: nothi
 4. Choose **START**.
 
 **Updating:** install the new APK over the old one. Your saves stay.
-**Uninstalling deletes your saves and save states.** They can't be exported yet.
+**Uninstalling deletes your saves and save states.** Take your save out first with SETTINGS > SYSTEM > EXPORT SAVE.
 
 ## Screens
 SETTINGS > SCREENS > LAYOUT. SECOND SCREEN is the default.
@@ -144,13 +144,18 @@ Outside a stage (title, stage select, cards, scenes) the Link screen shows the g
 - **GAMEPLAY:** NO SLOWDOWN (ON: the game runs at full speed where the Game Boy slowed down), ALT ROUTE NOTES (OFF).
 - **RETROACHIEVEMENTS:** ON or OFF (OFF), LOG IN or LOG OUT, ACHIEVEMENTS; under them, who's logged in and how many of
   the set's achievements you have (see RetroAchievements).
-- **SYSTEM:** CHANGE ROM, SKIP LAUNCHER, READ THE ROM AGAIN.
+- **SYSTEM:** CHANGE ROM, SKIP LAUNCHER, READ THE ROM AGAIN, IMPORT SAVE, EXPORT SAVE.
 
 ## Saves
 - **The game's own save** is kept in the app, the same 32 KB battery save other emulators write.
 - **CONTINUE** starts where you left off: the app saves your place when it goes to the background.
 - **SAVE STATES:** four slots, each with a picture and the date. Press SAVE or LOAD, then again to confirm.
 - **Quick save and load** (L2 / R2) use a separate slot.
+- **IMPORT SAVE** (SETTINGS > SYSTEM, from the launcher): bring in a save from RetroArch or another emulator (`.srm`,
+  `.sav`, 32 KB). The app first boots it in the game and takes it only if the game accepts it. Your current save and
+  your save states are set aside (a save state holds the save, so an old one would bring the old save back). If
+  RetroArch says the file is compressed, turn off Settings > Saving > SaveRAM Compression and save again.
+- **EXPORT SAVE**: your save as `<the ROM's name>.srm`, for RetroArch or another emulator.
 - **Pause menu:** RESUME, SAVE STATES, ACHIEVEMENTS (while a set is loaded), RESTART STAGE, SETTINGS, RESET, QUIT TO
   TITLE.
 
@@ -182,6 +187,12 @@ SETTINGS > RETROACHIEVEMENTS: turn it ON, then LOG IN with your RetroAchievement
 - **Offline:** an unlock still shows, and is sent when the connection comes back.
 - **Wario Land 2 Link** has none of this: RetroArch, which runs the game there, has RetroAchievements itself.
 
+## If the app closes by itself
+At its next start the app writes a report of what went wrong and offers to save it **next to your ROM** (pick the folder
+your ROM is in; later reports go there by themselves). It's a plain text file, `Wario Land 2 Dual crash <date>.txt`:
+please send it with your bug report. It holds the device, the settings, what the app was doing and the error, never
+your passwords, account names or saves. Copies are also kept in `Android/data/com.jack.wl2dual/files/reports`.
+
 ## Known issues
 - **Wario Land 2 Link** is checked on the PC against RetroArch 1.22.2 only so far, not yet on a handheld.
 - **Checked on the PC only so far:** ALT ROUTE NOTES and ROUTES, enemies walking in at the wide edge, Time Attack's
@@ -194,8 +205,8 @@ SETTINGS > RETROACHIEVEMENTS: turn it ON, then LOG IN with your RetroAchievement
 
 ## Source and licence
 Wario Land 2 Dual and Link are free software under the GNU General Public License, version 2 (the licence of the
-gambatte core the Dual is built on). The sources are beside the APKs: `Wario.Land.2.Dual.0.16.source.zip` for the Dual
-0.16 build, and `Wario.Land.2.Link.0.2.source.zip` for the Link 0.2 build (this repository as released). Building is in
+gambatte core the Dual is built on). The sources are beside the APKs: `Wario.Land.2.Dual.0.20.source.zip` for the Dual
+0.20 build, and `Wario.Land.2.Link.0.2.source.zip` for the Link 0.2 build (this repository as released). Building is in
 `DEVELOPMENT.md`; the Link app's own notes are in `linkapp/README.md`.
 
 ## Credits

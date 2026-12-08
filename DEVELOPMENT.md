@@ -1,4 +1,4 @@
-# Wario Land 2 Dual 0.16
+# Wario Land 2 Dual 0.20
 
 Wario Land II (Game Boy Color) for dual-screen Android handhelds: the game on one screen, wider than the Game Boy's,
 and a companion page (the Link screen) on the other. Emulator: libretro-gambatte @ 77f2567 (GPL v2, licence in the app)
@@ -101,9 +101,51 @@ No Gradle or NDK: clang against a stub bionic sysroot, aapt, javac, dx, apksigne
 (a transition frame by frame), `tests/roomsweep.py` + `tests/roomlink.py` (every room of every stage, reached through
 the game's own doors, with WIDE VIEW and the Link page checked in each), `tests/rooftest.py` (WIDE VIEW walking on the
 trains' roofs), `tests/ra/jvm/jvm.sh`, `tests/ra/ramap.sh` and
-`tests/ramenutest.py` (RetroAchievements, against a stand-in server only). See CLAUDE.md.
+`tests/ramenutest.py` (RetroAchievements, against a stand-in server only), `tests/crash/run.sh` (crash reports: real
+native crashes on the PC, and the report's rules on the PC's JVM), `tests/audio/run.sh` (the sound buffer's size), `tests/save/run.sh` (IMPORT SAVE: the file's rules on the JVM, the game's own verdict on the real core, the SYSTEM page). See CLAUDE.md.
 
 ## Changes
+### 0.20 (2026-12-08): the user's request: "Can I import retroarch srm saves", then "Yes build ... Secret of mana had an issue with importing so make sure wario doesn't"
+- **SETTINGS > SYSTEM > IMPORT SAVE** (from the launcher): pick a `.srm` or `.sav`. RetroArch's compressed saves
+  (RZIP version 1) are opened; version 2 asks you to turn SAVE COMPRESSION off. A clock footer is left out.
+- **The game judges the file.** The app boots it in the core for 120 frames (the game checks its save within 20) and
+  takes it only if the game leaves its save untouched; a blank, damaged or other game's file is rewritten by the game and
+  refused (THE GAME DOES NOT TAKE IT). Secret of Mana Dual refused good Snes9x files with a check of its own (0.38).
+- **REPLACE SAVE AND STATES?** The old save and every save state go aside together, because a state holds the save:
+  CONTINUE or an old slot would otherwise put the old save back.
+- **EXPORT SAVE** (launcher or pause): `<the ROM's name>.srm` where you choose, ready for RetroArch.
+- The ROM's name is now its real file name (some pickers gave an id like `msf:73883`).
+- PC tests: `tests/save/run.sh` (30 + 24 + 22).
+### 0.18 (2026-12-08): the MagicX One35 closed on START; 0.17's report said why
+- **The sound buffer's size.** The report (the tester's MagicX One 35: Android 12, MediaTek MT6769, 960 x 640): "Invalid
+  audio buffer size", thrown by AudioTrack as the game started. The app asked for about 80 ms or twice the device's
+  minimum, whichever is more; at the core's 32768 Hz, 80 ms is 10485 bytes, not a whole number of 4-byte stereo frames,
+  and that device's minimum was small enough (or an error) for 10485 to be asked for. Android refuses that. Now rounded up
+  to whole frames (10488). Every device that worked before asked for twice its minimum, which is unchanged.
+- **A device that refuses the sound track now plays without sound** instead of closing (the trail says NO SOUND).
+- PC tests: `tests/audio/run.sh` (new, 85 checks: sizes for 7 rates and 12 device minimums, including errors; the One35's
+  case), `tests/crash/run.sh` (59). Not on the One35 yet.
+### 0.17 (2026-12-08): the user's request: "Make the app write what went wrong last boot", and a copy next to the ROM
+For a tester whose MagicX One35 (Android 12, Helio G85, one 960 x 640 screen) closes the app on START; nothing on the PC
+reproduces it (WIDE VIEW at the One35's 216-pixel width ran 66 corpus runs clean).
+- **A report of the last run, written at the next start when it ended badly:** a Java error on any thread, a crash in
+  native code, Android's own record of a crash, an ANR or a kill (Android 11+), or the app gone while it was on screen.
+  Plain text: what went wrong, when, the last steps (a trail of START, the ROM loading, the sound starting, the first
+  picture, the menus...), the error with its call chain, what native code was doing, Android's record (for a native crash
+  on Android 12+, the readable parts of its tombstone), the device and its displays, the settings (never the
+  RetroAchievements name or token), the ROM's CRC, and the app's own log lines from that run.
+- **Where:** `Android/data/com.jack.wl2dual/files/reports` (the 10 newest), and **next to the ROM**: the first report asks
+  for the ROM's folder (Android's folder picker, opened at the ROM when it was picked with 0.17), and later ones go there
+  by themselves. A run of 0.16 that crashed is reported too, from Android's record (no trail).
+- `native/crashlog.c`: a signal handler (no malloc, no locks; memory read with process_vm_readv) writes the signal,
+  thread, what native code was doing (`crashlog_where`, set in gbjni.c) and the frame-pointer chain as library + offset,
+  then hands the crash back to Android's handler. The library is built with `-fno-omit-frame-pointer` now (a clean native
+  rebuild) and keeps its symbols, so `libwl2dual.so+0x...` offsets name functions with llvm-symbolizer and the APK's own
+  library. `CrashReport.java` (plain Java: the trail, the Java handler, the report) and `CrashCollect.java` (Android).
+- PC tests: `tests/crash/run.sh`, 32 native checks (a bad write three calls deep, abort(), a divide by zero, a frame
+  pointer into nowhere: each report checked and each child still dies of its own signal; the deep one's frames named
+  deep3, deep2, deep1, main by addr2line) and 27 on the JVM (when a report is written and when not, its sections, the
+  Java handler passing on to Android's, the tombstone's readable parts, pruning). Not on a device yet.
 ### 0.16 (2026-12-04): the user's note: "In the train level, when on top of the train the wide rendering breaks"
 - **WIDE VIEW on 4-1's roof.** The top 16 lines there are clouds with a scroll of their own. WIDE VIEW took the top
   line's scroll as the level's, so the whole level under the clouds was drawn as if it were the clouds' strip: the sides
