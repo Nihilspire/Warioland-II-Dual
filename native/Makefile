@@ -15,7 +15,8 @@ ifeq ($(TARGET),android)
 CC := clang --target=aarch64-linux-android23 --sysroot=$(ROOT)/out/sysroot
 CXX := clang++ --target=aarch64-linux-android23 --sysroot=$(ROOT)/out/sysroot -nostdinc++ \
   -isystem $(ROOT)/out/libcxx/include -isystem $(LIBCXX)/libcxx/include -isystem $(LIBCXX)/libcxxabi/include
-CFLAGS := -O2 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden -DANDROID
+# -fno-omit-frame-pointer (0.17): crashlog.c follows frame pointers for a crash report's call chain
+CFLAGS := -O2 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden -fno-omit-frame-pointer -DANDROID
 CXXONLY := -fno-exceptions -fno-rtti -D_LIBCPP_DISABLE_EXTERN_TEMPLATE -D_LIBCPP_HAS_NO_VENDOR_AVAILABILITY_ANNOTATIONS
 else
 CC := clang
@@ -59,10 +60,10 @@ $(OBJDIR)/ra.o: ra.c ra.h gbcore.h
 $(OBJDIR)/rajni.o: rajni.c ra.h
 	@mkdir -p $(OBJDIR)
 	$(CC) $(CFLAGS) -std=gnu99 -c rajni.c -o $@
-android: $(ROOT)/out/android/libgambatte.a $(RA_OBJS) $(RC_OBJS) gbjni.c gbcore.c wide.c wake.c extract.c cxxrt.c ra.h jni.map
+android: $(ROOT)/out/android/libgambatte.a $(RA_OBJS) $(RC_OBJS) gbjni.c gbcore.c wide.c wake.c extract.c cxxrt.c crashlog.c crashlog.h ra.h jni.map
 	$(CC) $(CFLAGS) -std=gnu99 -shared -nostdlib -fuse-ld=lld -Wl,--gc-sections -Wl,-soname,libwl2dual.so \
 	  -Wl,--version-script=jni.map -Wl,-z,max-page-size=16384 \
-	  gbjni.c gbcore.c wide.c wake.c extract.c cxxrt.c $(RA_OBJS) $(RC_OBJS) $(ROOT)/out/android/libgambatte.a -L$(ROOT)/out/sysroot/usr/lib -lbuiltins -lm -llog -ldl -lc \
+	  gbjni.c gbcore.c wide.c wake.c extract.c cxxrt.c crashlog.c $(RA_OBJS) $(RC_OBJS) $(ROOT)/out/android/libgambatte.a -L$(ROOT)/out/sysroot/usr/lib -lbuiltins -lm -llog -ldl -lc \
 	  -o $(ROOT)/out/android/libwl2dual.so
 host: $(ROOT)/out/host/libgambatte.a drive.c gbcore.c wide.c wake.c extract.c
 	$(CXX) $(CFLAGS) -x c drive.c gbcore.c wide.c wake.c extract.c -x none $(ROOT)/out/host/libgambatte.a -lm -o $(ROOT)/out/host/drive

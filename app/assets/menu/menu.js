@@ -174,6 +174,13 @@
           ask('RECORD IT AGAIN?', function () { H0.extractAgain(); });
         } });
       }
+      // 0.20: battery saves in and out (RetroArch's .srm and other emulators'); from the launcher only, since a running
+      // game writes its own save over a new one. The game itself checks the file first (MainActivity.gameCheck).
+      rows.push({ label: 'IMPORT SAVE', value: '>', fn: function () {
+        if (info.mode === 'pause') { toast('QUIT TO TITLE FIRST'); return; }
+        H0.importSave();
+      } });
+      rows.push({ label: 'EXPORT SAVE', value: '>', fn: function () { H0.exportSave(); } });
       rows.push({ head: 'WARIO LAND 2 DUAL ' + (info.version || ''), note: true });
       rows.push({ head: 'GAMBATTE (GPL V2)', note: true });
       rows.push({ head: 'RCHEEVOS (MIT)', note: true });            // 0.14: RetroAchievements' library
@@ -216,7 +223,7 @@
   }
   function back() {
     if (waiting >= 0) { waiting = -1; H0.cancelRebind(); build(); return; }
-    if (confirm) { confirm = null; return; }
+    if (confirm) { var cb = confirm; confirm = null; if (cb.no) cb.no(); return; }
     if (page === 'states' && arm) { arm = null; return; }                 // with a button armed, BACK (B or the button) only disarms
     if (page === 'states') stMsg = '';
     if (!stack.length) { if (info.mode === 'pause') H0.resume(); return; }
@@ -490,7 +497,12 @@
              pics: pics.map(function (p) { return { u: p.u, x: p.x, y: p.y, s: p.s, grey: p.grey, shown: !!picImg(p.u) }; }),
              raLines: raLines(), rows0: rows.map(function (r) { return r.label || r.head || ''; }) };
   };
-  function ask(q, fn) { confirm = { q: q, fn: fn, sel: 1 }; }
+  function ask(q, fn, no) { confirm = { q: q, fn: fn, no: no, sel: 1 }; }
+  // 0.20: the game took the picked save; replacing the player's needs their yes
+  window.importAsk = function () {
+    ask('REPLACE SAVE AND STATES?', function () { H0.importConfirm(); }, function () { H0.importCancel(); });
+    draw();
+  };
 
   // ------------------------------------------------------------------ input
   // Konami code on the launcher's main screen (up up down down left right left right B A) shows or hides the playtest
@@ -523,8 +535,8 @@
     if (konami(k)) { refreshInfo(); build(); draw(); return; }      // the final A doesn't also pick a menu item
     if (confirm) {
       if (k === 'left' || k === 'right' || k === 'up' || k === 'down') confirm.sel ^= 1;
-      else if (k === 'ok') { var c = confirm; confirm = null; if (c.sel === 0) c.fn(); }
-      else if (k === 'back') confirm = null;
+      else if (k === 'ok') { var c = confirm; confirm = null; if (c.sel === 0) c.fn(); else if (c.no) c.no(); }
+      else if (k === 'back') { var cn = confirm; confirm = null; if (cn.no) cn.no(); }
       draw(); return;
     }
     if (waiting >= 0) { if (k === 'back') back(); draw(); return; }
@@ -860,6 +872,12 @@
              buttons: hit.filter(function (b) { return b.id; }).map(function (b) { return [b.id, b.x, b.y, b.w, b.h]; }) };
   };
 
+  // tests/savemenutest.py (0.20): the rows, the toast and the question showing
+  window._menuRows = function () {
+    return { page: page, sel: sel, rows: rows.map(function (r) { return r.label || r.head || ''; }),
+             toast: toastT > tick ? toastMsg : '', confirm: confirm ? confirm.q : null };
+  };
+
   function drawConfirm() {
     hit.push({ x: 0, y: 0, w: W, h: H, fn: function () {} });
     var wT = Math.ceil(Math.min(W - 16, Math.max(confirm.q.length * 8 + 24, 128)) / 8), w = wT * 8, h = 48;
@@ -873,7 +891,7 @@
     G.text(ctx, 'YES', x + w / 2 - 44, y + 28, yes ? C.roll : C.inkL);
     G.text(ctx, 'NO', x + w / 2 + 20, y + 28, !yes ? C.roll : C.inkL);
     hit.push({ x: x, y: y + 20, w: w / 2, h: 24, fn: function () { var c = confirm; confirm = null; c.fn(); } });
-    hit.push({ x: x + w / 2, y: y + 20, w: w / 2, h: 24, fn: function () { confirm = null; } });
+    hit.push({ x: x + w / 2, y: y + 20, w: w / 2, h: 24, fn: function () { var c = confirm; confirm = null; if (c.no) c.no(); } });
   }
 
 
