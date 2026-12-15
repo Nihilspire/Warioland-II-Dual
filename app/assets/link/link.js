@@ -694,7 +694,44 @@
     card.done = Math.floor((card.stages + card.treasures + card.pieces) * 2 / 3);
     sig = null; cardPick = -1;
   }
-  function closeCard() { card = null; sig = null; cardPick = -1; }
+  // 0.21, SINGLE SCREEN (the user: "after signing in single screen mode, only the signature and time and date are shown,
+  // leaving the majority of the game screen visible"): SAVE shrinks the panel to a small box at the screen's right edge
+  // (N.panelCompact, MainActivity: 30% of the height, 4:3) with only the date, the time and the signature, so the credits
+  // show. A tap on the box brings the whole card back; shutting the panel shuts the card (onPanelShut).
+  var compact = false;
+  function setCompact(on) {
+    if (compact === on) return;
+    compact = on;
+    if (N && N.panelCompact) N.panelCompact(on);
+  }
+  function closeCard() { card = null; sig = null; cardPick = -1; setCompact(false); }
+  window.onPanelShut = function () { if (compact) { compact = false; closeCard(); draw(); } };
+  /** The signed card, small: the date and time over the signature, as large as the box allows. */
+  function drawCompact() {
+    var c = card;
+    rect(0, 0, W, H, C.bg);
+    box(4, 4, W - 8, H - 8, C.paper, C.rollD);
+    rect(5, 5, W - 10, 2, C.roll);
+    // the time as large as fits, the date under it (one line of both at 2x was too small to read on a 3:2 handheld,
+    // where the box shows the page at 0.8 of its size)
+    var ts = Math.max(1, Math.min(6, Math.floor((W - 24) / (c.clock.length * 8))));
+    var ds = Math.max(1, Math.min(3, Math.floor((W - 24) / (c.date.length * 8))));
+    G.textC(ctx, c.clock, W / 2, 14, C.ink, ts);
+    G.textC(ctx, c.date, W / 2, 14 + 8 * ts + 6, C.roll, ds);
+    var top = 14 + 8 * ts + 6 + 8 * ds + 6, bh = H - top - 14, bw = W - 24;
+    var im = c.sigImg;
+    if (im && im.complete && im.width) {
+      var k = Math.max(1, Math.min(4, Math.floor(Math.min(bw / im.width, bh / im.height))));
+      if (bw / im.width < 1 || bh / im.height < 1) k = Math.min(bw / im.width, bh / im.height);
+      var iw = Math.round(im.width * k), ih = Math.round(im.height * k);
+      ctx.imageSmoothingEnabled = false;
+      var ix = Math.round((W - iw) / 2), iy = Math.round(top + (bh - ih) / 2);
+      // twice over, a pixel apart: the 1 px pen line stays whole when a small box is shown smaller than the page
+      for (var d = 0; d < 4; d++) ctx.drawImage(im, ix + (d & 1), iy + (d >> 1), iw, ih);
+    }
+    rect(16, H - 14, W - 32, 1, C.paperD);
+    tap(0, 0, W, H, function () { setCompact(false); }, 'cardsmall');
+  }
   function drawCard(x0, y0, w, h) {
     var c = cardPick >= 0 ? cards[cardPick] : card;
     if (!c) { closeCard(); return; }
@@ -766,6 +803,8 @@
     keep.sig = oc.toDataURL('image/png');
     cards.push(keep); cards = cards.slice(-20); store('cards', cards);
     card.saved = true;
+    card.sigImg = new Image(); card.sigImg.onload = draw; card.sigImg.src = keep.sig;
+    if (N && N.panelCompact && N.panelOn && N.panelOn()) setCompact(true);     // SINGLE SCREEN: out of the game's way
   }
 
   // ------------------------------------------------------------------ STAGE: the card's scroll
@@ -989,6 +1028,7 @@
   }
   function drawPage() {
     if (st && (card || cardPick >= 0)) {                    // the report card has the page (an ending's scenes run outside a stage)
+      if (compact && card && cardPick < 0) { drawCompact(); return; }
       rect(0, 0, W, H, C.bg);
       drawCard(4, 4, W - 8, H - 8);
       return;
@@ -1016,7 +1056,7 @@
   window._linkState = function () {
     return { tab: tab, play: !!(st && st.play), inStage: !!(st && st.inStage), stage: st && st.stage, names: !!names, level: !!level,
              map: !!cur, zoom: zoom, places: Object.keys(pics).length, view: [viewX, viewY], W: W, H: H,
-             timeAttack: run ? { splits: run.splits.length, done: run.done, last: run.last } : null, card: !!card, cards: cards.length,
+             timeAttack: run ? { splits: run.splits.length, done: run.done, last: run.last } : null, card: !!card, cards: cards.length, compact: compact,
              secrets: st ? (function () { var s = findSecrets(st.stage); return s ? s.marks.map(function (m) { return m.k + ' ' + m.c + ',' + m.r + (m.w > 1 ? 'x' + m.w : ''); }).concat(s.route !== null ? ['route ' + s.route] : []) : null; })() : null,
              badges: badges, buttons: hit.map(function (b) { return [b.id, Math.round(b.x), Math.round(b.y), Math.round(b.w), Math.round(b.h)]; }) };
   };

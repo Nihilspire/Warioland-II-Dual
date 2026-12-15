@@ -51,7 +51,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.zip.CRC32;
 
 public class MainActivity extends Activity {
-    static final String VERSION = "0.20";
+    static final String VERSION = "0.22";
     static String version() { return VERSION; }
     static final int PICK_ROM = 1;
 
@@ -390,8 +390,23 @@ public class MainActivity extends Activity {
 
     boolean singleScreen() { return prefs.getString("layout", "second").equals("single"); }
 
+    /** 0.21: the panel is the small signed-card box (link.js setCompact), not the full panel. */
+    volatile boolean panelCompact;
+
+    void setPanelCompact(boolean on) {
+        if (panelCompact == on) return;
+        panelCompact = on && singleScreen();
+        CrashReport.step("report card " + (panelCompact ? "small (signed)" : "full size"));
+        root.requestLayout();
+    }
+
     void setPanel(boolean open, boolean animate) {
         if (open && (!singleScreen() || !started || menuOpen)) return;
+        if (!open && panelCompact) {               // shutting the small card's panel shuts the card
+            panelCompact = false;
+            root.requestLayout();
+            evalLink("window.onPanelShut&&onPanelShut()");
+        }
         panelOpen = open;
         setHud();
         if (panelAnim != null) { panelAnim.cancel(); panelAnim = null; }
@@ -1093,6 +1108,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean routeNotes() { return prefs.getBoolean("routeNotes", false); }
         @JavascriptInterface public void panel(final boolean open) {
             ui.post(new Runnable() { public void run() { setPanel(open, true); } });
+        }
+        /** 0.21, SINGLE SCREEN: the signed report card in a small box (true) or the full panel again (false). */
+        @JavascriptInterface public void panelCompact(final boolean on) {
+            ui.post(new Runnable() { public void run() { setPanelCompact(on); } });
         }
         @JavascriptInterface public void close() {
             ui.post(new Runnable() { public void run() { linkOverlay = false; root.requestLayout(); setHud(); } });

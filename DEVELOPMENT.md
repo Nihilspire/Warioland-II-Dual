@@ -1,4 +1,4 @@
-# Wario Land 2 Dual 0.20
+# Wario Land 2 Dual 0.22
 
 Wario Land II (Game Boy Color) for dual-screen Android handhelds: the game on one screen, wider than the Game Boy's,
 and a companion page (the Link screen) on the other. Emulator: libretro-gambatte @ 77f2567 (GPL v2, licence in the app)
@@ -105,6 +105,15 @@ trains' roofs), `tests/ra/jvm/jvm.sh`, `tests/ra/ramap.sh` and
 native crashes on the PC, and the report's rules on the PC's JVM), `tests/audio/run.sh` (the sound buffer's size), `tests/save/run.sh` (IMPORT SAVE: the file's rules on the JVM, the game's own verdict on the real core, the SYSTEM page). See CLAUDE.md.
 
 ## Changes
+### 0.22 (2026-12-15): the user's note on 0.21's render: "You can't read the time the pixels are too small"
+- The small report card shows the time on its own line, as large as fits (6x the font), with the date under it (3x).
+  0.21 had both on one line at 2x, about 13 pixels tall on a 960 x 640 screen.
+### 0.21 (2026-12-15): the user's note: "In single screen mode, the ending report card takes up too much space ... only the signature and time and date are shown, leaving the majority of the game screen visible"
+- **SINGLE SCREEN:** after SAVE on the report card, the panel shrinks to a small box at the screen's right edge (4:3, 30%
+  of the height) with only the date, the time and the signature, so the credits stay in view. A tap on the box brings the
+  whole card back; closing the panel closes the card. With a second screen nothing changes.
+- PC tests: `tests/cardsmalltest.py` (21: 16:9, the One35's 3:2, 4:3; the box covers 2-8% of the game's picture, the full
+  panel 80-90%). Not on a device yet.
 ### 0.20 (2026-12-08): the user's request: "Can I import retroarch srm saves", then "Yes build ... Secret of mana had an issue with importing so make sure wario doesn't"
 - **SETTINGS > SYSTEM > IMPORT SAVE** (from the launcher): pick a `.srm` or `.sav`. RetroArch's compressed saves
   (RZIP version 1) are opened; version 2 asks you to turn SAVE COMPRESSION off. A clock footer is left out.
