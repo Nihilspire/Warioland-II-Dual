@@ -250,7 +250,7 @@ with sync_playwright() as pw:
             if size == (640, 480) and btns == 100:                # tap ROUTE NOTES, SAVE twice on slot 2, LOAD twice, the menu
                 sx = 640 / ls['W']; sy = 480 / ls['H']; bx = {b[0]: b[1:] for b in ls['buttons']}
                 def tapid(i):
-                    x, y, w, h = bx[i]; pg.mouse.click((x + w / 2) * sx, (y + h / 2) * sy); pg.wait_for_timeout(150)
+                    x, y, w, h = {b[0]: b[1:] for b in pg.evaluate('window._linkState()')['buttons']}[i]; pg.mouse.click((x + w / 2) * sx, (y + h / 2) * sy); pg.wait_for_timeout(150)
                 tapid('notes'); tapid('save2'); tapid('save2'); tapid('load2'); tapid('load2'); tapid('pause')
                 sent = pg.evaluate('window.__sent'); notes = pg.evaluate("localStorage.getItem('w2l.notes')")
                 check('options taps', notes == 'true' and any('SAVE_STATE' in x for x in sent) and 'LOAD_STATE_SLOT 2' in sent and 'MENU_TOGGLE' in sent,

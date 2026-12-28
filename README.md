@@ -1,4 +1,4 @@
-# Wario Land 2 Dual 0.20 and Link 0.2
+# Wario Land 2 Dual 0.25 and Link 0.2
 
 *Wario Land II* (Game Boy Color, USA/Europe) on two screens: the game on the main screen, drawn wider than the Game
 Boy could, and a companion page (the Link screen) on the other. The Link screen shows a live map of the stage, what
@@ -10,7 +10,7 @@ Pick one. Both give you the Link screen; they differ in what runs the game.
 | | **Wario Land 2 Dual** | **Wario Land 2 Link** |
 |---|---|---|
 | What it is | Standalone: plays the game itself, with added features | A second-screen companion for the game running in **RetroArch** |
-| Download | `Wario.Land.2.Dual.0.20.apk` | `Wario.Land.2.Link.0.2.apk` |
+| Download | `Wario.Land.2.Dual.0.25.apk` | `Wario.Land.2.Link.0.2.apk` |
 | Runs the game | Its own built-in gambatte core | RetroArch nightly with the Gambatte core |
 | WIDE VIEW, ENEMIES AT THE EDGE, RESTART STAGE | Yes (they change how the game is drawn and played) | No (it only reads the game) |
 | Launcher, pause menu, touch pad, controller mapping | Its own | RetroArch's |
@@ -60,7 +60,8 @@ An unofficial fan project for Android. You need your own copy of the game: nothi
 - **Alternative routes:** with ALT ROUTE NOTES on, STAGE says how this stage can lead to a secret chapter, and
   **ROUTES** shows a flowchart of where every chapter leads. Off by default, as it gives the secrets away.
 - **Report card:** your stages, treasures, picture pieces, endings, coin bank and DONE %, signed with a finger and
-  kept on the device. It opens by itself when you reach an ending for the first time, over the credits.
+  kept on the device. It opens by itself when you reach an ending for the first time, over the credits. SETTINGS >
+  SIGNED CARDS shows the ones you signed.
 - **Time Attack splits:** in Time Attack, STAGE shows the game's clock, a split at each door against your best run,
   your best time and the sum of your best segments.
 - **RESTART STAGE** in the pause menu: back to the moment the stage started.
@@ -83,7 +84,7 @@ An unofficial fan project for Android. You need your own copy of the game: nothi
   (about a second).
 
 ## Install
-1. Download `Wario.Land.2.Dual.0.20.apk` from the Assets of the latest release:
+1. Download `Wario.Land.2.Dual.0.25.apk` from the Assets of the latest release:
    <https://github.com/Nihilspire/Warioland-II-Dual/releases/latest>
 2. Open it on the device. The first time, Android asks you to allow installs from the app you opened it with (your
    browser or file manager).
@@ -126,8 +127,8 @@ TOUCH PAD appears (SETTINGS > CONTROLS: TOUCH PAD AUTO, ON or OFF, and PAD OPACI
 Tap a tab at the bottom to switch:
 - **MAP:** the live mini-map (x1/2, x1, ALL; drag to look around; tap it or the size button to change the size) and
   **?** for the treasure door and secret exit.
-- **STAGE:** this stage's coins, treasure, picture piece and clear, your coin bank and the game's totals. **REPORT
-  CARD** opens your card, and with ALT ROUTE NOTES on, the stage's route note and **ROUTES** are here too. In Time
+- **STAGE:** this stage's coins, treasure, picture piece and clear, your coin bank and the game's totals. With ALT
+  ROUTE NOTES on, the stage's route note and **ROUTES** are here too. In Time
   Attack, the splits.
 - **OPTIONS:** the four save states (tap SAVE or LOAD, then again to confirm), PAUSE GAME.
 - **FF** (bottom right): fast forward on and off.
@@ -135,13 +136,14 @@ Tap a tab at the bottom to switch:
 Outside a stage (title, stage select, cards, scenes) the Link screen shows the game's logo and the FF button.
 
 ## Settings
-- **DISPLAY:** SHAPE (10:9 or STRETCH), INTEGER SCALE, COLORS (GBC LCD or VIVID), ALL SPRITES (no flicker past ten
-  sprites a line, ON), WIDE VIEW (ON), ENEMIES AT THE EDGE (ON), 16:9 BORDERS, SHOW FPS.
+- **DISPLAY:** SHAPE (10:9 or STRETCH), INTEGER SCALE, COLORS (GBC LCD or VIVID), SCREEN LOOK (OFF, LCD GRID, CRT
+  CURVED or CRT FLAT, on both screens and the menus), ALL SPRITES (no flicker past ten sprites a line, ON), WIDE VIEW (ON), ENEMIES AT THE EDGE (ON), 16:9 BORDERS, SHOW FPS.
 - **SCREENS:** LAYOUT, LINK BUTTONS (NORMAL, LARGE or LARGER tabs on the Link screen), SPLIT, HINGE GAP, SWAP
   SCREENS, LINK SIDE PANEL, SECOND DISPLAY.
 - **CONTROLS:** TOUCH PAD, PAD OPACITY, CONTROLLER BUTTONS.
 - **SOUND:** GAME SOUND, MENU MUSIC (the game's title theme, or OFF).
 - **GAMEPLAY:** NO SLOWDOWN (ON: the game runs at full speed where the Game Boy slowed down), ALT ROUTE NOTES (OFF).
+- **SIGNED CARDS:** the report cards you signed at the endings, one at a time, with DELETE.
 - **RETROACHIEVEMENTS:** ON or OFF (OFF), LOG IN or LOG OUT, ACHIEVEMENTS; under them, who's logged in and how many of
   the set's achievements you have (see RetroAchievements).
 - **SYSTEM:** CHANGE ROM, SKIP LAUNCHER, READ THE ROM AGAIN, IMPORT SAVE, EXPORT SAVE.
@@ -195,7 +197,7 @@ your passwords, account names or saves. Copies are also kept in `Android/data/co
 
 ## Known issues
 - **Wario Land 2 Link** is checked on the PC against RetroArch 1.22.2 only so far, not yet on a handheld.
-- **Checked on the PC only so far:** ALT ROUTE NOTES and ROUTES, enemies walking in at the wide edge, Time Attack's
+- **Checked on the PC only so far:** SCREEN LOOK, SIGNED CARDS, the Link screen's new layout, ALT ROUTE NOTES and ROUTES, enemies walking in at the wide edge, Time Attack's
   splits, the report card opening at an ending, SINGLE SCREEN's slide-in panel, the train stages, a second display.
 - WIDE VIEW: enemies wake a little way into the side rather than right at its outer edge; the rare object the game
   draws into the background shows as plain level in the sides.
@@ -205,8 +207,8 @@ your passwords, account names or saves. Copies are also kept in `Android/data/co
 
 ## Source and licence
 Wario Land 2 Dual and Link are free software under the GNU General Public License, version 2 (the licence of the
-gambatte core the Dual is built on). The sources are beside the APKs: `Wario.Land.2.Dual.0.20.source.zip` for the Dual
-0.20 build, and `Wario.Land.2.Link.0.2.source.zip` for the Link 0.2 build (this repository as released). Building is in
+gambatte core the Dual is built on). The sources are beside the APKs: `Wario.Land.2.Dual.0.25.source.zip` for the Dual
+0.25 build, and `Wario.Land.2.Link.0.2.source.zip` for the Link 0.2 build (this repository as released). Building is in
 `DEVELOPMENT.md`; the Link app's own notes are in `linkapp/README.md`.
 
 ## Credits

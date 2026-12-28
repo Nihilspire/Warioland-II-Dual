@@ -60,7 +60,16 @@
     }
     draw();
   }
-  function toCanvas(cxp, cyp) { var r = cv.getBoundingClientRect(); return [(cxp - r.left) * W / r.width, (cyp - r.top) * H / r.height]; }
+  function toCanvas(cxp, cyp) {
+    var r = cv.getBoundingClientRect(), x = (cxp - r.left) / r.width, y = (cyp - r.top) / r.height, q = window.W2Screen ? W2Screen.from(x, y) : [x, y];
+    return [q[0] * W, q[1] * H];
+  }
+  /** SCREEN LOOK (0.24, ../link/screen.js) over what was just drawn. RetroAchievements' badges are on a canvas of their own that isn't bent,
+   *  so the glass is flat while there are any. */
+  function showLook() {
+    if (!window.W2Screen) return;
+    var k = (info.settings || {}).screen; W2Screen.set(k === 'crt' && pics.length ? 'crtflat' : k); W2Screen.show(cv);
+  }
   addEventListener('resize', resize);
 
   // ------------------------------------------------------------------ pages
@@ -105,10 +114,13 @@
       sub('CONTROLS', 'controls');
       sub('SOUND', 'sound');
       sub('GAMEPLAY', 'gameplay');
+      rows.push({ label: 'SIGNED CARDS', value: '>', fn: function () { loadCards(); go('cards'); } });      // 0.23
       // 0.14: RetroAchievements, softcore, off at first (Dual Playbook 13); the row says whether it's on
       if (info.ra) rows.push({ label: 'RETROACHIEVEMENTS', value: onoff(info.ra.on), nav: true, fn: function () { go('ra'); } });
       sub('SYSTEM', 'system');
       backRow();
+    } else if (page === 'cards') {
+      // drawn and driven by cardsPage() / cardsPad(), no rows
     } else if (page === 'ra') {
       // RETROACHIEVEMENTS (0.14, Secret of Mana Dual 0.34's page): LOG IN opens the app's own box for the name and password
       // (the password never comes to this page); only the token RetroAchievements gives back is kept.
@@ -123,6 +135,8 @@
       opt('SHAPE', { square: '10:9', stretch: 'STRETCH' }[s.aspect] || '10:9', function (d) { cycle('aspect', ['square', 'stretch'], d); });
       opt('INTEGER SCALE', onoff(s.integer), function () { set('integer', !s.integer); });
       opt('COLORS', { lcd: 'GBC LCD', vivid: 'VIVID' }[s.color] || 'GBC LCD', function (d) { cycle('color', ['lcd', 'vivid'], d); });
+      // SCREEN LOOK (0.24; Dual Playbook 05): on the game, the Link screen and these pages at once
+      opt('SCREEN LOOK', { lcd: 'LCD GRID', crt: 'CRT CURVED', crtflat: 'CRT FLAT' }[s.screen] || 'OFF', function (d) { cycle('screen', ['off', 'lcd', 'crt', 'crtflat'], d); });
       opt('ALL SPRITES', onoff(s.allSprites !== false), function () { set('allSprites', !(s.allSprites !== false)); });
       if (!info.linux) opt('WIDE VIEW', onoff(s.wideView !== false), function () { set('wideView', !(s.wideView !== false)); });
       // enemies wake at the wide picture's outer edge, not 16 px past the Game Boy's (a small change to the game: wake.c)
@@ -541,6 +555,7 @@
     }
     if (waiting >= 0) { if (k === 'back') back(); draw(); return; }
     if (page === 'states') { statesPad(k); refreshInfo(); build(); draw(); return; }
+    if (page === 'cards') { cardsPad(k); refreshInfo(); build(); draw(); return; }
     if (page === 'ach') { achPad(k); draw(); return; }                // 0.14: a pad move only moves the mark
     if (k === 'up' || k === 'down') {
       var d = k === 'up' ? -1 : 1, i = sel;
@@ -641,7 +656,8 @@
     ctx.fillStyle = C.rollL; ctx.fillRect(x + 2, y + 1, w - 4, 1);
   }
 
-  function draw() {
+  function draw() { drawMenu(); showLook(); }
+  function drawMenu() {
     hit = []; pics = [];
     if (info.extracting) { drawExtract(); drawPics(); return; }
     var isMain = page === 'main' && info.mode !== 'pause', M = isMain ? mainLayout() : null;
@@ -675,13 +691,14 @@
     } else {
       var title = { main: 'PAUSE', states: 'SAVE STATES', settings: 'SETTINGS', display: 'DISPLAY', screens: 'SCREENS',
                     controls: 'CONTROLS', buttons: 'CONTROLLER', sound: 'SOUND', gameplay: 'GAMEPLAY', system: 'SYSTEM',
-                    dev: 'PLAYTEST CODES', warp: 'STAGE WARP', ra: 'RETROACHIEVEMENTS' }[page] || '';
+                    dev: 'PLAYTEST CODES', warp: 'STAGE WARP', cards: 'SIGNED CARDS', ra: 'RETROACHIEVEMENTS' }[page] || '';
       var ts = title.length * 16 <= W - 8 ? 2 : 1;                 // RETROACHIEVEMENTS is too wide at 2 on 256
       G.textC(ctx, title, cx + 1, y + 1 + (ts === 1 ? 4 : 0), C.dred, ts);
       G.textC(ctx, title, cx, y + (ts === 1 ? 4 : 0), C.gold, ts);
       y += 24;
     }
     if (page === 'states') { statesPage(y); finish(); drawPics(); return; }
+    if (page === 'cards') { cardsPage(y); finish(); drawPics(); return; }
     var centered = page === 'main', rowH = centered ? 16 : 12;
     if (page === 'settings') rowH = 14;
     var foot = page === 'main' && info.mode !== 'pause' ? 26 : 8;
@@ -866,9 +883,86 @@
     G.textC(ctx, armed ? 'SURE?' : what === 'save' ? 'SAVE' : 'LOAD', x + w / 2, y + Math.floor((h - 8) / 2), armed ? C.white : !live ? C.inkL : on ? C.gold : C.paper);
     hit.push({ x: x, y: y, w: w, h: h, id: what + n, fn: function () { focus = idx; stTap(n, what); } });
   }
+  // ------------------------------------------------------------------ SIGNED CARDS (0.23; the user: "place signed cards in
+  // settings of the launcher"): the report cards signed at the endings on the Link page (LinkBridge.saveCards -> cards.json),
+  // the newest first, one at a time: left and right (or the < > buttons) turn them, up and down pick BACK or DELETE, B goes
+  // back. DELETE turns red and asks SURE? for 5 s; a held button or a double tap doesn't answer it (Dual Playbook 05).
+  var scards = [], cardAt = 0, sigs = {}, cardFocus = 'back', delAt = 0, delLast = 0;
+  function loadCards() {
+    try { scards = JSON.parse((H0.cards && H0.cards()) || '[]'); } catch (e) { scards = []; }
+    if (!Array.isArray(scards)) scards = [];
+    scards.reverse(); cardAt = 0; cardFocus = 'back'; delAt = 0;
+  }
+  function delArmed() { return delAt > 0 && performance.now() - delAt < 5000; }
+  function delTap() {
+    var t = performance.now(), quick = t - delLast < 400; delLast = t; cardFocus = 'delete';
+    if (!delArmed()) { delAt = t; return; }
+    if (quick) return;
+    var at = cardAt, c = scards[at]; delAt = 0;
+    if (!H0.deleteCard || !H0.deleteCard(scards.length - 1 - at, String(c.sig || ''))) { toast('COULD NOT DELETE IT'); return; }
+    loadCards(); cardAt = Math.min(at, Math.max(0, scards.length - 1));
+  }
+  function turnCard(d) { delAt = 0; if (scards.length) cardAt = (cardAt + d + scards.length) % scards.length; }
+  function cardsPad(k) {
+    if (k === 'back') { if (delArmed()) delAt = 0; else back(); }
+    else if (k === 'ok') { if (cardFocus === 'delete' && scards.length) delTap(); else back(); }
+    else if (k === 'left') turnCard(-1);
+    else if (k === 'right') turnCard(1);
+    else if (scards.length) { delAt = 0; cardFocus = cardFocus === 'back' ? 'delete' : 'back'; }
+  }
+  function endNo(s) { return s < 25 ? (Math.floor(s / 5) + 1) + '-' + (s % 5 + 1) : '?' + ['1', '2', '3', '5', '4'][Math.floor((s - 25) / 5)] + '-' + (s % 5 + 1); }
+  function cardsPage(y0) {
+    var backH = 16, by = H - backH - 4, fw = Math.floor(Math.min(W - 8, 432) / 8), fh = Math.floor((by - 4 - y0) / 8), cx = W / 2;
+    var fx = Math.round(cx - fw * 4), x = fx + 10, iw = fw * 8 - 20, r = x + iw, y = y0 + 11, end = y0 + fh * 8 - 10, c = scards[cardAt];
+    G.frame(ctx, fx, y0, fw, fh, BOX);
+    if (!c) {
+      wrapWords('NO SIGNED CARDS YET.', Math.floor(iw / 8)).concat([''], wrapWords('FINISH THE GAME AND SIGN THE REPORT CARD ON THE LINK SCREEN.', Math.floor(iw / 8)))
+        .forEach(function (l, i) { G.textC(ctx, l, cx, y + 8 + i * 11, i ? C.inkL : C.roll); });
+    } else {
+      G.text(ctx, (cardAt + 1) + ' OF ' + scards.length, x, y, C.roll);
+      G.textR(ctx, String(c.date || '') + ' ' + String(c.clock || ''), r, y, C.ink); y += 13;
+      if (c.ending !== null && c.ending !== undefined)
+        wrapWords('THE END: ' + endNo(c.ending) + (c.story ? ' ' + String(c.story).toUpperCase() : ''), Math.floor(iw / 8)).forEach(function (l) { G.text(ctx, l, x, y, C.roll); y += 10; });
+      y += 2; ctx.fillStyle = C.paperD; ctx.fillRect(x, y, iw, 1); y += 6;
+      // wide: the counts on the left, the signature on the right; narrow: two columns of counts over it
+      var R = [['STAGES', c.stages + '/50'], ['ENDINGS', c.endings + '/5'], ['TREASURES', c.treasures + '/50'], ['BANK', String(c.bank)], ['PICTURES', c.pieces + '/50'], ['DONE', c.done + '%']];
+      var wide = iw >= 320, hw = 124, h2 = Math.min(100, iw - 8 - hw), top = y;
+      if (wide) R = [R[0], R[2], R[4], R[1], R[3], R[5]];
+      R.forEach(function (q, i) {
+        var two = !wide && (i & 1), qx = two ? r - h2 : x;
+        G.text(ctx, q[0], qx, y, C.inkL); G.textR(ctx, q[1], qx + (two ? h2 : hw), y, q[0] === 'DONE' ? C.roll : C.ink);
+        if (wide) y += 12; else if (i & 1) y += 11;
+      });
+      if (c.dev) { wrapWords('PLAYTEST CODES USED', Math.floor((wide ? hw : iw) / 8)).forEach(function (l) { G.text(ctx, l, x, y, C.red); y += 10; }); }
+      var sx = wide ? x + hw + 12 : x, sy = wide ? top : y + 2, sw = r - sx, sh = end - sy;
+      ctx.fillStyle = '#fde8d4'; ctx.fillRect(sx, sy, sw, sh);
+      ctx.strokeStyle = C.paperD; ctx.lineWidth = 1; ctx.strokeRect(sx + 0.5, sy + 0.5, sw - 1, sh - 1);
+      var im = c.sig && sigs[c.sig];
+      if (c.sig && im === undefined && /^data:image\/png;base64,/.test(c.sig)) { sigs[c.sig] = null; (function (u) { var g = new Image(); g.onload = function () { sigs[u] = g; draw(); }; g.src = u; })(c.sig); }
+      if (im) {
+        var k = Math.min((sw - 8) / im.width, (sh - 8) / im.height); if (k >= 1) k = Math.min(2, Math.floor(k));
+        var gw = Math.round(im.width * k), gh = Math.round(im.height * k), gx = Math.round(sx + (sw - gw) / 2), gy = Math.round(sy + (sh - gh) / 2);
+        ctx.imageSmoothingEnabled = false;
+        for (var d = 0; d < (k < 1 ? 4 : 1); d++) ctx.drawImage(im, gx + (d & 1), gy + (d >> 1), gw, gh);     // a thin pen stays whole made smaller
+      }
+    }
+    // <  BACK  DELETE  >
+    var bw = 64, bx = Math.round(c ? cx - bw - 4 : cx - bw / 2), bon = !c || cardFocus === 'back';
+    stBox(bx, by, bw, backH, 'live', bon); G.textC(ctx, 'BACK', bx + bw / 2, by + 4, bon ? C.gold : C.paper);
+    if (c) {
+      var dx = cx + 4, sure = delArmed(); stBox(dx, by, bw, backH, sure ? 'armed' : 'live', !bon);
+      G.textC(ctx, sure ? 'SURE?' : 'DELETE', dx + bw / 2, by + 4, sure ? C.white : bon ? C.paper : C.gold);
+      hit.push({ x: dx, y: by, w: bw, h: backH, id: 'delete', fn: delTap });
+    }
+    hit.push({ x: bx, y: by, w: bw, h: backH, id: 'back', fn: function () { back(); } });
+    if (scards.length > 1) [['<', -1, cx - 68 - 48], ['>', 1, cx + 68 + 8]].forEach(function (a) {
+      stBox(a[2], by, 40, backH, 'live', false); G.textC(ctx, a[0], a[2] + 20, by + 4, C.paper);
+      hit.push({ x: a[2], y: by, w: 40, h: backH, id: a[1] < 0 ? 'newer' : 'older', fn: function () { turnCard(a[1]); } });
+    });
+  }
   // tests/savestatetest.py: what the page shows and where its buttons are
   window._menuState = function () {
-    return { page: page, mode: info.mode, focus: focus, arm: arm, msg: stMsg && Date.now() - stMsgAt < 3000 ? stMsg : '', W: W, H: H,
+    return { page: page, mode: info.mode, card: cardAt, cards: scards.length, sure: delArmed(), focus: focus, arm: arm, msg: stMsg && Date.now() - stMsgAt < 3000 ? stMsg : '', W: W, H: H,
              buttons: hit.filter(function (b) { return b.id; }).map(function (b) { return [b.id, b.x, b.y, b.w, b.h]; }) };
   };
 

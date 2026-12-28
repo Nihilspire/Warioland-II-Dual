@@ -1,8 +1,8 @@
 /* link.js - the Link screen for Wario Land 2 Dual (window.Native: MainActivity.LinkBridge). One canvas at Game Boy scale,
  * one IIFE, a hit list rebuilt each frame. Everything it shows comes from the game: RAM (WL2-RAM.md), the level map the
  * game unpacked (N.level()), VRAM tiles and palettes (N.video()), the stage cards' text in the ROM (N.rom()), and the title
- * screen and font the player's ROM drew on first start (N.title(), N.font()). It dresses as the game's stage card: a
- * parchment scroll between maroon rolls, black ink in the card's own font, on a dark maroon-brown.
+ * screen and font the player's ROM drew on first start (N.title(), N.font()). 0.23's layout, after
+ * the user's picture: maroon header bars, cream and pink panels, line icons with tick boxes, in the stage card's own font.
  *   MAP      the stage drawn from its own tiles (Shantae Link's way): x1 around Wario, x1/2, ALL the places he has been
  *            in this stage, each in its own colours; drag to look around, tap to change the size.
  *   STAGE    the card's chapter and story, coins, this stage's treasure / picture / clear, the game's totals
@@ -15,12 +15,15 @@
   var DUAL = !!(N && N.dual && N.dual());
   var RA = !!(N && N.ra);                      // Wario Land 2 Link: the game runs in RetroArch (linkapp/ra.js builds Native)
   var cv = document.getElementById('c'), ctx = cv.getContext('2d');
-  var W = 320, H = 240, tick = 0, hit = [];
+  var W = 320, H = 240, tick = 0, hit = [], over = 0;     // over: px STAGE lacks (tests)
   var LS = 'w2.';
   function load(k, d) { try { var v = localStorage.getItem(LS + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
   function store(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} }
   var tab = load('tab', 'map');
   if (['map', 'stage', 'options'].indexOf(tab) < 0) tab = 'map';
+  var LOOK = window.W2Screen || null;             // SCREEN LOOK (0.24, screen.js): the Dual's setting; Wario Land 2 Link has none
+  if (LOOK && N && N.screen) LOOK.set(N.screen());
+  window.onScreen = function (v) { if (LOOK) { LOOK.set(v); draw(); } };
   var BIG = N && N.buttons ? Math.max(1, (N.buttons() | 0) / 100) : 1;     // SETTINGS > SCREENS > LINK BUTTONS
   // The stage card's colours (parchment, the rolls' maroon and pink, black ink) on a dark maroon-brown, and Wario's yellow
   // for what's lit. (0.2-0.4 had the card's grass green behind it all; the user found it harsh.)
@@ -32,7 +35,8 @@
   function resize() {
     var r = innerWidth / Math.max(1, innerHeight);
     if (r >= 1.3) { H = 240; W = Math.round(240 * r); } else { W = 256; H = Math.round(256 / r); }
-    cv.width = W; cv.height = H; ctx.imageSmoothingEnabled = false;
+    // two canvas pixels a page pixel (0.23), so letters at 1.5 times stay whole
+    cv.width = W * 2; cv.height = H * 2; ctx.setTransform(2, 0, 0, 2, 0, 0); ctx.imageSmoothingEnabled = false;
     draw();
   }
   addEventListener('resize', resize);
@@ -149,7 +153,10 @@
   // ------------------------------------------------------------------ input: taps, and drags on the map
   function tap(x, y, w, h, fn, id, pan) { hit.push({ x: x, y: y, w: w, h: h, fn: fn, id: id || '', pan: pan || null }); }
   var drag = null;
-  function at(e) { var r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+  function at(e) {
+    var r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height, q = LOOK ? LOOK.from(x, y) : [x, y];
+    return { x: q[0] * W, y: q[1] * H };
+  }
   cv.addEventListener('pointerdown', function (e) {
     var p = at(e);
     for (var i = hit.length - 1; i >= 0; i--) {
@@ -179,27 +186,58 @@
   cv.addEventListener('pointercancel', function () { drag = null; });
   function setTab(t) { tab = t; store('tab', t); arm = null; }
 
-  // ------------------------------------------------------------------ drawing helpers: the card's scroll, rolls, buttons
+  // ------------------------------------------------------------------ drawing helpers (0.23's layout, after the user's picture:
+  // full-width maroon header bars, cream and pink panels, line icons with tick boxes; the game's own font)
+  var U = { edge: '#22151c', head: '#a04058', headL: '#c06070', tab: '#702c40', tabL: '#a04058', cream: '#f0d4c0', card: '#fde8d4', pink: '#e8bcac',
+            line: '#c89080', ink: '#301828', dim: '#8a5054', mar: '#782c44', gold: '#fcc44c', onHead: '#fdeede' };
   function rect(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
   function box(x, y, w, h, fill, line) {
     rect(x, y, w, h, fill);
     if (line) { ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); }
   }
-  /** A maroon roll h px tall (the card's top and bottom): dark edge, maroon, a pink highlight */
+  /** A maroon roll h px tall and the card's scroll between two (Link's setup screen) */
   function roll(x, y, w, h) { rect(x, y, w, h, C.rollD); rect(x + 1, y + 1, w - 2, h - 2, C.roll); rect(x + 2, y + 1, w - 4, 1, C.rollL); }
-  /** The card's scroll: parchment between two rolls */
   function scroll(x, y, w, h) { box(x, y + 3, w, h - 6, C.paper, C.rollD); roll(x - 1, y, w + 2, 6); roll(x - 1, y + h - 6, w + 2, 6); }
-  /** A button: 'off' a maroon roll with parchment letters, 'on' parchment with maroon, 'gold' lit, 'dim' unusable, 'armed' */
+  /** A button: 'off' maroon, 'on' cream, 'gold' lit, 'dim' unusable, 'armed' red */
   function btn(x, y, w, h, label, kind) {
-    var f = { on: C.paper, off: C.roll, gold: C.gold, dim: C.paperD, armed: C.red }[kind];
-    var t = { on: C.roll, off: C.paper, gold: C.ink, dim: C.inkL, armed: C.white }[kind];
-    box(x, y, w, h, f, kind === 'dim' ? C.inkL : C.rollD);
-    if (kind === 'off') rect(x + 2, y + 1, w - 4, 1, C.rollL);
-    textC(label, x + w / 2, y + Math.round((h - 8) / 2), t);
+    var f = { on: U.cream, off: U.head, gold: U.gold, dim: U.pink, armed: C.red }[kind];
+    var t = { on: U.mar, off: U.onHead, gold: U.ink, dim: U.dim, armed: '#fff' }[kind];
+    box(x, y, w, h, f, kind === 'dim' ? U.line : U.edge);
+    if (kind === 'off') rect(x + 1, y + 1, w - 2, 1, U.headL);
+    textC(label, x + w / 2, y + Math.round((h - 7) / 2), t);
   }
-  function text(s, x, y, c) { G.text(ctx, s, x, y, c || C.ink); }
-  function textC(s, cx, y, c) { G.textC(ctx, s, cx, y, c || C.ink); }
-  function textR(s, rx, y, c) { G.textR(ctx, s, rx, y, c || C.ink); }
+  /** The header bar, h px tall from y 2 */
+  function header(h) { rect(2, 2, W - 4, h, U.head); rect(2, 2, W - 4, 1, U.headL); }
+  /** A size at SETTINGS > SCREENS > LINK BUTTONS */
+  function big(n) { return Math.round(n * BIG); }
+  // z: 1, 1.5 (whole on the canvas's two pixels a page pixel), 2, 3
+  function tw(s, z) { return String(s).length * 8 * (z || 1); }
+  function text(s, x, y, c, z) {
+    if (window._textLog) window._textLog.push([String(s), x, y, tw(s, z), 7 * (z || 1)]);       // tests/linklayouttest.py
+    G.text(ctx, s, x, y, c || U.ink, z || 1);
+  }
+  function textC(s, cx, y, c, z) { text(s, Math.round((cx - tw(s, z) / 2) * 2) / 2, y, c, z); }
+  function textR(s, rx, y, c, z) { text(s, rx - tw(s, z), y, c, z); }
+  /** How many letters go in w */
+  function chars(w, z) { return Math.max(4, Math.floor((w + 1) / (8 * (z || 1)))); }
+  // line icons, drawn here: in colour once done, an outline until then
+  var IC = {
+    chest: ['..########..', '.#gggggggg#.', '#gggggggggg#', '############', '#rrrr##rrrr#', '#rrrr##rrrr#', '#rrrrrrrrrr#', '#rrrrrrrrrr#', '############'],
+    chest0: ['..########..', '.#........#.', '#..........#', '############', '#....##....#', '#....##....#', '#..........#', '#..........#', '############'],
+    pic: ['############', '#bbbbbbbbbb#', '#bwwbbbbbbb#', '#bwwbbbgbbb#', '#bbbbbgggbb#', '#bbgbgggggb#', '#bggggggggg#', '#gggggggggg#', '############'],
+    pic0: ['############', '#..........#', '#.##.......#', '#.##...#...#', '#.....###..#', '#..#.#####.#', '#.#########', '#..........#', '############'],
+    flag: ['##.........', '#########..', '##rrrrrr#..', '##rrrrrr#..', '##rrrrrr#..', '#########..', '##.........', '##.........', '##.........', '####.......'],
+    flag0: ['##.........', '#########..', '##......#..', '##......#..', '##......#..', '#########..', '##.........', '##.........', '##.........', '####.......'],
+    coin: ['..######..', '.#gggggg#.', '#ggg##ggg#', '#ggg##ggg#', '#ggg##ggg#', '#ggg##ggg#', '#ggg##ggg#', '#ggg##ggg#', '.#gggggg#.', '..######..']
+  };
+  function icon(n, x, y, c) {
+    var pal = { '#': c, g: U.gold, r: U.head, b: '#4888c8', w: '#fff' };
+    IC[n].forEach(function (r, j) { for (var i = 0; i < r.length; i++) if (r[i] !== '.') rect(x + i, y + j, 1, 1, pal[r[i]]); });
+  }
+  function check(x, y, on) {
+    box(x, y, 10, 10, on ? U.gold : 'rgba(0,0,0,0)', on ? U.ink : U.dim);
+    if (on) [[2, 4], [3, 5], [4, 6], [5, 5], [6, 4], [7, 3]].forEach(function (p) { rect(x + p[0], y + p[1], 1, 2, U.ink); });
+  }
   function fit(s, n) { s = String(s); return s.length <= n ? s : n <= 1 ? s.substr(0, n) : s.substr(0, n - 1) + '.'; }
   /** Words into lines of at most n characters */
   function wrap(s, n) {
@@ -259,7 +297,7 @@
       G.textC(ctx, 'WARIO LAND II', W / 2, Math.round(H / 2 - 4 * sc) - 8, C.paper, sc);
       if (RA) textC('LINK', W / 2, Math.round(H / 2 + 4 * sc), C.rollL);
     }
-    ffTab(true);
+    ffTab();
   }
 
   // ------------------------------------------------------------------ Wario Land 2 Link: what stops the link, and setup
@@ -339,24 +377,29 @@
 
   // ------------------------------------------------------------------ the FF tab (bottom right) and the tab bar
   var ffOn = false;
-  function ffTab(alone) {
+  function oneTab(x, y, w, h, s, on, lit) {
+    rect(x, y, w, h, on ? U.cream : lit ? U.gold : U.tab); rect(x, y, w, on ? 2 : 1, on ? U.gold : U.tabL);
+    textC(s, x + w / 2, y + Math.round((h - 7) / 2) + 1, on || lit ? U.ink : U.onHead);
+  }
+  function ffTab() {
     if (!N || !N.ff) return;
-    var w = Math.round(28 * BIG), h = Math.round(16 * BIG), x = W - w, y = H - h;
+    var w = big(32), h = big(21), x = W - 2 - w, y = H - 2 - h;
     if (tick % 10 === 0) ffOn = N.ff(-1);
-    btn(x, y, w, h, 'FF', ffOn ? 'gold' : alone ? 'on' : 'off');
-    tap(x, y, w, h, function () { ffOn = N.ff(2); }, 'ff');
+    oneTab(x, y, w, h, 'FF', false, ffOn);
+    tap(x - 2, y - 1, w + 4, h + 3, function () { ffOn = N.ff(2); }, 'ff');
   }
   var TABS = [['map', 'MAP'], ['stage', 'STAGE'], ['options', 'OPTIONS']];
   function tabBar() {
-    var h = Math.round(16 * BIG), y = H - h, ffw = N && N.ff ? Math.round(28 * BIG) : 0, tw = Math.floor((W - ffw) / TABS.length);
+    var h = big(21), y = H - 2 - h, fw = N && N.ff ? big(32) + 2 : 0, w = (W - 4 - fw) / 3;
     TABS.forEach(function (t, i) {
-      var on = tab === t[0], x = i * tw, w = i === TABS.length - 1 ? W - ffw - x : tw;
-      btn(x, y, w, h, t[1], on ? 'on' : 'off');
-      tap(x, y, w, h, function () { setTab(t[0]); }, 'tab' + t[0]);
+      var x = 2 + Math.round(i * w), x1 = 2 + Math.round((i + 1) * w) - (i < 2 ? 2 : 0);
+      oneTab(x, y, x1 - x, h, w < 60 && t[0] === 'options' ? 'OPT.' : t[1], tab === t[0]);
+      tap(x, y - 1, x1 - x + 2, h + 3, function () { setTab(t[0]); }, 'tab' + t[0]);
     });
-    ffTab(false);
-    return h;
+    ffTab();
   }
+  /** Where a page's panel ends, over the tabs */
+  function bottom() { return H - big(21) - 4; }
 
   // ------------------------------------------------------------------ MAP: the stage drawn from its own tiles
   // Each block's 2 x 2 tiles (the tables at $C400 and bank 4 $D400) in live VRAM, coloured as the core shows them. The
@@ -548,23 +591,50 @@
     viewX = x0; viewY = y0;
     return { x0: x0, y0: y0, vw: vw, vh: vh, z: z };
   }
-  function drawMap(x0, y0, w, h) {
-    var nm = readNames(), title = stageNo(st.stage) + (nm && nm[st.stage] ? '  ' + nm[st.stage].story.toUpperCase() : '');
-    var zl = zoom === 0 ? 'ALL' : zoom === 2 ? 'x1/2' : 'x1', bw = zl.length * 8 + 10, shown = secretsShown();
-    roll(x0, y0, w, 14);
-    text(fit(title, Math.floor((w - bw - 34) / 8)), x0 + 5, y0 + 3, C.paper);
-    btn(x0 + w - bw - 2, y0 + 2, bw, 10, zl, 'on');
-    tap(x0 + w - bw - 4, y0, bw + 4, 15, cycleZoom, 'zoom');
+  /** What this stage still holds: its treasure, picture piece and clear */
+  function got() { var s = st.stage; return { t: !!(bit(st.treasures, s) || st.found), p: !!bit(st.pieces, s), c: !!bit(st.cleared, s) }; }
+  /** The strip under the map: coins, then a tick box each (the words only where all three fit) */
+  function strip(y, h) {
+    var g = got(), cy = y + Math.round(h / 2), it = [['chest', 'TREASURE', g.t], ['pic', 'PICTURE', g.p], ['flag', 'CLEARED', g.c]];
+    rect(2, y, W - 4, h, U.cream);
+    var cw = 14 + tw('000') + 6, need = cw, words = true;
+    it.forEach(function (i) { need += 16 + tw(i[1]) + 14 + 8; });
+    if (need > W - 10) { words = false; need = cw + 3 * 40; }
+    var gap = Math.min(words ? 9 : 24, Math.floor((W - 10 - need) / 3)), x = words ? 8 : Math.round((W - need - gap * 3) / 2);
+    icon('coin', x, cy - 5, U.ink); text(st.coins, x + 14, cy - 3); x += cw + gap / 2;
+    it.forEach(function (i) {
+      rect(Math.round(x), y + 6, 1, h - 12, U.line); x = Math.round(x + 5 + gap / 2);
+      icon(i[0] + (i[2] ? '' : '0'), x, cy - 5, i[2] ? U.ink : U.dim); x += 16;
+      if (words) { text(i[1], x, cy - 3, i[2] ? U.ink : U.dim); x += tw(i[1]) + 3; }
+      check(x, cy - 5, i[2]); x += 13 + gap / 2;
+    });
+  }
+  /** MAP: the header (number, name, ?, size), the map, the strip */
+  function drawMap() {
+    var hh = big(22), nm = readNames(), no = stageNo(st.stage), name = nm && nm[st.stage] && st.stage < 50 ? nm[st.stage].story.toUpperCase() : '';
+    var x = W - 7, bh = big(16), by = 2 + Math.round((hh - bh) / 2), zl = zoom === 0 ? 'ALL' : zoom === 2 ? 'X1/2' : 'X1', zw = big(46), qw = big(20), nw = 0;
+    header(hh);
+    x -= zw; btn(x, by, zw, bh, zl, 'on'); tap(x - 1, 0, zw + 8, hh + 3, cycleZoom, 'zoom');
     if (st.stage < 0x32) {                                  // ?: this stage's treasure door and secret exit, hidden until asked
-      var qx = x0 + w - bw - 20;
-      btn(qx, y0 + 2, 14, 10, '?', shown ? 'gold' : 'on');
-      tap(qx - 2, y0, 17, 15, toggleSecrets, 'secrets');
-    }
-    var px = x0, py = y0 + 16, pw = w, ph = h - 16;
+      x -= qw + 3; btn(x, by, qw, bh, '?', secretsShown() ? 'gold' : 'on'); tap(x - 4, 0, qw + 6, hh + 3, toggleSecrets, 'secrets');
+      nw = tw(no) + 14; rect(7, by + 1, nw, bh - 2, U.gold); textC(no, 7 + nw / 2, by + Math.round((bh - 7) / 2));
+    } else name = no;
+    // the whole name between the number and the buttons, or on its own lines under them where a word is too long for that
+    var tx = 7 + nw + 8, room = Math.floor((x - tx - 5) / 8), L = wrap(name, Math.max(1, room));
+    if (L.length > (hh < 32 ? 2 : 3) || L.some(function (l) { return l.length > room; })) {
+      L = wrap(name, chars(W - 20)); rect(2, 2 + hh, W - 4, L.length * 9 + 3, U.head);
+      L.forEach(function (l, i) { text(l, 9, 2 + hh + 1 + i * 9, U.onHead); });
+      hh += L.length * 9 + 3;
+    } else L.forEach(function (l, i) { text(l, tx, 2 + Math.round((hh - (L.length * 9 - 2)) / 2) + i * 9, U.onHead); });
+    var sh = st.stage < 50 ? 26 : 0, top = 2 + hh, bot = bottom();
+    drawMapCore(2, top, W - 4, bot - top - sh, secretsShown());
+    if (sh) strip(bot - sh, sh);
+  }
+  function drawMapCore(px, py, pw, ph, shown) {
     box(px, py, pw, ph, '#000', C.rollD);
     px++; py++; pw -= 2; ph -= 2;
     if (!prepMap()) { textC('READING THE LEVEL...', px + pw / 2, py + Math.floor(ph / 2) - 4, C.paperD); return; }
-    var mx, my, mw, mh, place, z, blink = (tick >> 2) % 2 === 0;
+    var mx, my, mw, mh, place, z;
     if (zoom === 0) {                                      // ALL: every place visited, fitted (half size at most)
       var sr = null;
       for (var k0 in pics) {
@@ -603,10 +673,10 @@
     var cam = place(st.camX, st.camY);                     // what the Game Boy's screen shows
     ctx.strokeStyle = 'rgba(248,248,240,0.75)'; ctx.lineWidth = 1;
     ctx.strokeRect(Math.round(cam[0]) + 0.5, Math.round(cam[1]) + 0.5, Math.max(3, Math.round(160 * z) - 1), Math.max(3, Math.round(144 * z) - 1));
-    var wp = place(st.wx, st.wy - 14), rad = Math.max(2, Math.round(5 * Math.min(1, z * 2)));   // Wario: a blinking ring
+    var wp = place(st.wx, st.wy - 14), rad = Math.max(2, Math.round(5 * Math.min(1, z * 2)));   // Wario: a steady gold ring (0.23)
     var wx = Math.round(wp[0]), wy = Math.round(wp[1]);
     ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeRect(wx - rad + 0.5, wy - rad + 0.5, rad * 2, rad * 2);
-    ctx.strokeStyle = blink ? C.gold : C.white; ctx.lineWidth = 1; ctx.strokeRect(wx - rad + 0.5, wy - rad + 0.5, rad * 2, rad * 2);
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 1; ctx.strokeRect(wx - rad + 0.5, wy - rad + 0.5, rad * 2, rad * 2);
     ctx.restore();
     if (shown) drawSecrets(place, mx, my, mw, mh, z);
     tap(px, py, pw, ph, cycleZoom, 'map', zoom === 0 ? null : function (dx, dy) {
@@ -647,40 +717,44 @@
     return Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60) + '.' + (cs < 10 ? '0' : '') + cs;
   }
   function deltaText(d) { var a = Math.abs(d), s = Math.floor(a / 60), cs = Math.floor((a % 60) * 100 / 60); return (d < 0 ? '-' : '+') + s + '.' + (cs < 10 ? '0' : '') + cs; }
-  function drawTimeAttack(x0, y0, w, h) {
-    scroll(x0, y0, w, h);
-    var cx = x0 + w / 2, y = y0 + 11;
-    textC('TIME ATTACK', cx, y, C.roll); y += 14;
-    var now = run ? (run.done ? run.final : run.last) : st.clock;
-    G.textC(ctx, clockText(now), cx, y, run && run.done ? (run.best ? C.roll : C.ink) : C.ink, 2); y += 20;
-    if (run && run.done) { textC(run.best ? 'NEW BEST!' : 'FINISHED', cx, y, run.best ? C.roll : C.inkL); y += 12; }
-    rect(x0 + 10, y, w - 20, 1, C.paperD); y += 5;
-    var sp = run ? run.splits : [], rows = Math.max(1, Math.floor((y0 + h - 30 - y) / 10)), from = Math.max(0, sp.length - rows);
-    if (!sp.length) { textC('SPLITS AT EACH DOOR', cx, y, C.inkL); y += 10; }
+  function drawTimeAttack() {
+    var l = 11, r = W - 11, top = 24, bot = bottom(), cx = W / 2, y = top + 9, ph = 24;
+    header(22); text('TIME ATTACK', l, 10, U.onHead);
+    if (run && run.done) textR(run.best ? 'NEW BEST!' : 'FINISHED', r, 10, run.best ? U.gold : U.onHead);
+    rect(2, top, W - 4, bot - top, U.cream);
+    textC(clockText(run ? (run.done ? run.final : run.last) : st.clock), cx, y, run && run.best ? U.mar : U.ink, 3); y += 32;
+    rect(l, y, r - l, 1, U.line); y += 7;
+    var sp = run ? run.splits : [], rows = Math.max(1, Math.floor((bot - ph - 3 - y) / 11)), from = Math.max(0, sp.length - rows);
+    if (!sp.length) textC('SPLITS AT EACH DOOR', cx, y, U.dim);
     for (var i = from; i < sp.length; i++) {
-      text('ROOM ' + (i + 1), x0 + 10, y, C.inkL);
-      textR(clockText(sp[i]), x0 + w / 2 + 40, y, C.ink);
-      if (ta.splits[i]) { var d = sp[i] - ta.splits[i]; textR(deltaText(d), x0 + w - 10, y, d <= 0 ? C.blue : C.red); }   // ahead blue, behind red
-      y += 10;
+      text('ROOM ' + (i + 1), l, y, U.dim); textR(clockText(sp[i]), Math.min(cx + 40, r - 60), y);
+      if (ta.splits[i]) { var d = sp[i] - ta.splits[i]; textR(deltaText(d), r, y, d <= 0 ? C.blue : C.red); }   // ahead blue, behind red
+      y += 11;
     }
-    var sob = ta.seg.length ? ta.seg.reduce(function (a, b) { return a + (b || 0); }, 0) : 0;
-    var by = y0 + h - 22;
-    rect(x0 + 10, by - 4, w - 20, 1, C.paperD);
-    text('BEST', x0 + 10, by, C.inkL); textR(ta.best ? clockText(ta.best) : '-', x0 + w / 2 - 6, by, C.roll);
-    if (sob && ta.best) { text('SUM', x0 + w / 2 + 6, by, C.inkL); textR(clockText(sob), x0 + w - 10, by, C.ink); }
+    var sob = ta.seg.length ? ta.seg.reduce(function (a, b) { return a + (b || 0); }, 0) : 0, by = bot - ph;
+    rect(2, by, W - 4, ph, U.pink); rect(2, by, W - 4, 1, U.line);
+    text('BEST', l, by + 9, U.dim); textR(ta.best ? clockText(ta.best) : '-', cx - 8, by + 9, U.mar);
+    if (sob && ta.best) { text('SUM', cx + 8, by + 9, U.dim); textR(clockText(sob), r, by + 9); }
   }
 
-  // ------------------------------------------------------------------ REPORT CARD (an ending's first clear, or STAGE's button)
+  // ------------------------------------------------------------------ REPORT CARD (an ending's first clear)
   // The game's three completion counters (stages cleared, treasures, picture pieces: 50 each), the endings seen ($D521),
   // the coin bank and the date, with a signature drawn with a finger. SAVE keeps the card (the signature as a small PNG) in
-  // w2.cards; STAGE > REPORT CARD shows the newest. It opens by itself when the game records an ending for the first time
+  // the app's cards.json (0.23: the launcher's SETTINGS > SIGNED CARDS shows them; before, and still on Link, w2.cards). It opens by itself when the game records an ending for the first time
   // while the page watches. The game's five endings (WL2-RAM.md "Endings", tools/re/clearroutes.py): at a stage's clear
   // (27:4948) the game marks the stage cleared, then 27:4AF7's route table (27:4B1A by stage) sets $C723 to the ending and
   // bit $C723 - 1 of $D521, in the same frame: 5-5 bit 0, ?1-5 bit 1, ?3-5 bit 2, ?4-5 bit 3, ?5-5 bit 4. ?2-5 is not an
   // ending (its boss opens 3-1): 0.4-0.8 watched the stages' cleared bits and listed it. Time Attack's finish takes
   // ending 6, which sets no bit (its own clock and splits are on STAGE).
   var ENDING_STAGES = [0x18, 0x1D, 0x27, 0x2C, 0x31];          // by $D521 bit
-  var card = null, cards = load('cards', []), cardPick = -1, sig = null, cardImgs = {};
+  var card = null, cards = loadCards(), cardPick = -1, sig = null, cardImgs = {};
+  /** The signed cards: the app's file; the first time, the ones kept in the page before 0.23 go into it */
+  function loadCards() {
+    var a = null;
+    if (N && N.cards) { try { var t = N.cards(); if (t) a = JSON.parse(t); } catch (e) { a = null; } }
+    if (!Array.isArray(a)) { a = load('cards', []); if (N && N.saveCards && a.length) N.saveCards(JSON.stringify(a)); }
+    return a;
+  }
   function watchEndings(prev) {
     if (!prev || !prev.trusted || !st.trusted) return;
     var fresh = st.endings & ~prev.endings & 0x1F;
@@ -732,51 +806,53 @@
     rect(16, H - 14, W - 32, 1, C.paperD);
     tap(0, 0, W, H, function () { setCompact(false); }, 'cardsmall');
   }
-  function drawCard(x0, y0, w, h) {
+  function drawCard() {
     var c = cardPick >= 0 ? cards[cardPick] : card;
     if (!c) { closeCard(); return; }
-    scroll(x0, y0, w, h);
-    var cx = x0 + w / 2, y = y0 + 10, nm = readNames();
-    textC(cardPick >= 0 ? 'SIGNED CARD ' + (cardPick + 1) + ' OF ' + cards.length : 'REPORT CARD', cx, y, C.roll); y += 11;
-    textC(c.date + '  ' + c.clock, cx, y, C.inkL); y += 11;
+    var l = 11, r = W - 11, cx = W / 2, y = 32, nm = readNames(), dt = c.date + ' ' + c.clock;
+    var hd = cardPick >= 0 ? 'SIGNED ' + (cardPick + 1) + ' OF ' + cards.length : card.saved ? 'CARD SAVED' : 'REPORT CARD';
+    page(); header(22);
+    text(hd, l, 10, U.onHead); textR(tw(hd) + tw(dt) + 12 <= r - l ? dt : c.date, r, 10, U.onHead);
+    rect(2, 24, W - 4, H - 26, U.cream);
     if (c.ending !== null && c.ending !== undefined) {
-      textC(fit('THE END: ' + stageNo(c.ending) + (nm && nm[c.ending] ? ' ' + nm[c.ending].story.toUpperCase() : ''), Math.floor((w - 16) / 8)), cx, y, C.ink); y += 12;
+      wrap('THE END: ' + stageNo(c.ending) + (nm && nm[c.ending] ? ' ' + nm[c.ending].story.toUpperCase() : ''), chars(r - l)).forEach(function (t) { textC(t, cx, y, U.mar); y += 10; });
+      y += 3;
     }
-    var rows = [['STAGES', c.stages + '/50'], ['TREASURES', c.treasures + '/50'], ['PICTURE PIECES', c.pieces + '/50'],
-                ['ENDINGS', c.endings + '/5'], ['COIN BANK', String(c.bank)], ['DONE', c.done + '%']];
-    rows.forEach(function (r, i) {
-      text(r[0], x0 + 12, y, C.inkL); textR(r[1], x0 + w - 12, y, r[0] === 'DONE' ? C.roll : C.ink); y += 10;
+    var h2 = Math.min(100, Math.floor((r - l - 10) / 2)), h1 = Math.min(r - l - 10 - h2, 140);     // the right column is the shorter
+    [['STAGES', c.stages + '/50'], ['ENDINGS', c.endings + '/5'], ['TREASURES', c.treasures + '/50'], ['BANK', c.bank], ['PICTURES', c.pieces + '/50'], ['DONE', c.done + '%']].forEach(function (q, i) {
+      var x = i & 1 ? r - h2 : l, hw = i & 1 ? h2 : h1;
+      text(q[0], x, y, U.dim); textR(q[1], x + hw, y, q[0] === 'DONE' ? U.mar : U.ink); if (i & 1) y += 11;
     });
-    if (c.dev) { textC('PLAYTEST CODES USED', cx, y, C.red); y += 10; }
-    y += 3;
+    if (c.dev) { textC('PLAYTEST CODES USED', cx, y, C.red); y += 11; }
+    y += 2;
     // the signature: drawn here with a finger, kept as a picture once saved
-    var bx = x0 + 10, bw = w - 20, bh = Math.max(24, y0 + h - 24 - y), by = y;
-    box(bx, by, bw, bh, '#f8e8d8', C.inkL);
-    rect(bx + 6, by + bh - 7, bw - 12, 1, C.paperD);
+    var bb = big(18), bt = H - 7 - bb, bx = l, bw = r - l, by = y, bh = Math.max(24, bt - 6 - y);
+    box(bx, by, bw, bh, U.card, U.line);
+    rect(bx + 6, by + bh - 7, bw - 12, 1, U.pink);
     if (cardPick >= 0) {
       var im = cardImgs[c.sig]; if (!im && c.sig) { im = cardImgs[c.sig] = new Image(); im.onload = draw; im.src = c.sig; }
-      if (im && im.complete && im.width) ctx.drawImage(im, bx + Math.floor((bw - im.width) / 2), by + Math.floor((bh - im.height) / 2));
+      if (im && im.complete && im.width) {                    // one signed on a larger page is made to fit
+        var k = Math.min(1, (bw - 4) / im.width, (bh - 4) / im.height), iw = im.width * k, ih = im.height * k;
+        ctx.drawImage(im, bx + Math.floor((bw - iw) / 2), by + Math.floor((bh - ih) / 2), iw, ih);
+      }
     } else {
-      if (!sig || sig.w !== bw || sig.h !== bh) sig = { w: bw, h: bh, px: new Uint8Array(bw * bh) };
-      ctx.fillStyle = C.ink;
-      for (var k = 0; k < sig.px.length; k++) if (sig.px[k]) ctx.fillRect(bx + (k % bw), by + Math.floor(k / bw), 1, 1);
+      if (!sig || (!card.saved && (sig.w !== bw || sig.h !== bh))) sig = { w: bw, h: bh, px: new Uint8Array(bw * bh) };
+      ctx.fillStyle = U.ink;
+      for (var q = 0; q < sig.px.length; q++) if (sig.px[q]) ctx.fillRect(bx + (q % sig.w), by + Math.floor(q / sig.w), 1, 1);
       if (!card.saved) {
-        if (!sig.px.some(function (v) { return v; })) textC('SIGN HERE', bx + bw / 2, by + Math.floor(bh / 2) - 4, C.paperD);
+        if (!sig.px.some(function (v) { return v; })) textC('SIGN HERE', cx, by + Math.floor(bh / 2) - 4, U.line);
         tap(bx, by, bw, bh, function () {}, 'sign', function (dx, dy, px, py) { sigLine(px - dx, py - dy, px, py, bx, by); });
       }
     }
-    // buttons along the bottom
-    var bb = y0 + h - 19, bwid = Math.floor((w - 20 - 12) / 4);
+    // the buttons. The signed cards are in the launcher's SETTINGS (0.23); Link has no launcher, so NEXT / SIGNED stay there
     var B = [];
-    if (cardPick < 0 && !card.saved) B.push(['CLEAR', function () { if (sig) sig.px.fill(0); }], ['SAVE', saveCard]);
-    if (cards.length) B.push([cardPick >= 0 ? 'NEXT' : 'SIGNED', function () { cardPick = cardPick < 0 ? cards.length - 1 : (cardPick + cards.length - 1) % cards.length; }]);
-    B.push(['CLOSE', closeCard]);
+    if (cardPick < 0 && !card.saved) B.push(['CLEAR', function () { if (sig) sig.px.fill(0); }, 'on'], ['SAVE', saveCard, 'off']);
+    if (RA && cards.length) B.push([cardPick >= 0 ? 'NEXT' : 'SIGNED', function () { cardPick = cardPick < 0 ? cards.length - 1 : (cardPick + cards.length - 1) % cards.length; }, 'on']);
+    B.push(['CLOSE', closeCard, 'on']);
+    var w1 = Math.floor((bw - 4 * (B.length - 1)) / B.length);
     B.forEach(function (q, i) {
-      var bx2 = x0 + w - 10 - (B.length - i) * (bwid + 4) + 4;
-      btn(bx2, bb, bwid, 13, q[0], 'off');
-      tap(bx2, bb, bwid, 13, q[1], 'card' + q[0].toLowerCase());
+      var x = l + i * (w1 + 4); btn(x, bt, w1, bb, q[0], q[2]); tap(x, bt, w1, bb + 5, q[1], 'card' + q[0].toLowerCase());
     });
-    if (card && card.saved && cardPick < 0) text('SAVED', x0 + 12, bb + 3, C.roll);
   }
   function sigLine(x0, y0, x1, y1, bx, by) {              // a 1 px pen, Bresenham, in page pixels
     if (!sig) return;
@@ -797,22 +873,19 @@
     for (var k = 0; k < sig.px.length; k++) if (sig.px[k]) { var x = k % sig.w, y = Math.floor(k / sig.w);
       if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
     var oc = document.createElement('canvas'); oc.width = maxX - minX + 1; oc.height = maxY - minY + 1;
-    var ox = oc.getContext('2d'); ox.fillStyle = C.ink;
+    var ox = oc.getContext('2d'); ox.fillStyle = U.ink;
     for (var q = 0; q < sig.px.length; q++) if (sig.px[q]) ox.fillRect(q % sig.w - minX, Math.floor(q / sig.w) - minY, 1, 1);
     var keep = {}; for (var kk in card) if (kk !== 'saved') keep[kk] = card[kk];
     keep.sig = oc.toDataURL('image/png');
-    cards.push(keep); cards = cards.slice(-20); store('cards', cards);
+    var nm = readNames(); if (nm && nm[keep.ending]) keep.story = nm[keep.ending].story;      // the launcher has no names
+    cards = loadCards(); cards.push(keep); cards = cards.slice(-20); store('cards', cards);
+    if (N && N.saveCards) N.saveCards(JSON.stringify(cards));
     card.saved = true;
     card.sigImg = new Image(); card.sigImg.onload = draw; card.sigImg.src = keep.sig;
     if (N && N.panelCompact && N.panelOn && N.panelOn()) setCompact(true);     // SINGLE SCREEN: out of the game's way
   }
 
-  // ------------------------------------------------------------------ STAGE: the card's scroll
-  function mark(x, y, on, label, col) {
-    box(x, y, 10, 10, on ? col : C.paperD, on ? C.ink : C.inkL);
-    if (on) { rect(x + 3, y + 4, 4, 2, C.ink); rect(x + 4, y + 3, 2, 4, C.ink); }
-    text(label, x + 14, y + 1, on ? C.ink : C.inkL);
-  }
+  // ------------------------------------------------------------------ STAGE: the story, what the stage holds, the whole game
   // ROUTES (with ALT ROUTE NOTES on): a chart of where each chapter leads. Chapters as boxes (first stage, label), the
   // ways between them as lines from the stage that takes them (27:4B1A's table; WL2-RAM.md "Endings and secret routes").
   // Columns 0-5 (chapters 1-5, then the endings), rows 0-4 (1 the main line). Gold: this stage's chapter and its way.
@@ -823,10 +896,9 @@
   ];
   function chapOf(s) { return s < 25 ? Math.floor(s / 5) : 5 + [0, 1, 2, 4, 3][Math.floor((s - 25) / 5)]; }   // CHAP index
   function drawRoutes(x0, y0, w, h) {
-    scroll(x0, y0, w, h);
-    textC('WHERE EACH CHAPTER LEADS', x0 + w / 2, y0 + 10, C.roll);
+    header(22); text('WHERE EACH CHAPTER LEADS', 11, 10, U.onHead); rect(x0, 24, w, h - 22, U.cream);
     var pitch = Math.min(54, Math.floor((w - 20) / 6)), nw = 20, ew = 28, nh = 13, gx = x0 + 10 + nw / 2 + Math.floor((w - 20 - pitch * 5 - nw) / 2);
-    var rp = Math.min(31, Math.floor((h - 56) / 5)), gy = y0 + 36;
+    var bh = big(16), rp = Math.min(31, Math.floor((h - 60 - bh) / 4)), gy = y0 + 38;
     function cx(c) { return gx + c * pitch; }
     function cy(r) { return gy + r * rp; }
     var here = chapOf(st.stage), note = NOTES[st.stage];
@@ -847,7 +919,7 @@
     function branch(c, r, lab, on) {
       var x = cx(c) + nw / 2 + 2, y = cy(r), x1 = cx(c + 1) - nw / 2 - 1;
       vline(x, cy(2), y, on); hline(x, x1, y, on); head(x1, y, 'r', on);
-      label(lab, x + 3, y - 13);
+      label(lab, x + 3, y - 15);
     }
     // the main line, 1 to 5 to the first ending
     for (var c = 0; c < 4; c++) { hline(cx(c) + nw / 2, cx(c + 1) - nw / 2 - 1, cy(2), false); head(cx(c + 1) - nw / 2 - 1, cy(2), 'r', false); }
@@ -859,73 +931,86 @@
     hline(cx(1) + nw / 2, cx(2) - ew / 2 - 1, cy(0), false); head(cx(2) - ew / 2 - 1, cy(0), 'r', false);
     var on2 = hl(34);
     hline(cx(1) + nw / 2, cx(2), cy(1), on2); vline(cx(2), cy(1), cy(2) - nh / 2 - 1, on2); head(cx(2), cy(2) - nh / 2 - 1, 'd', on2);
-    word('BOSS', cx(1) + nw / 2 + 3, cy(1) - 13);
+    word('BOSS', cx(1) + nw / 2 + 3, cy(1) - 15);
     var on3 = hl(38);
     hline(cx(2) + nw / 2, cx(3), cy(3), on3); vline(cx(3), cy(3), cy(2) + nh / 2 + 1, on3); head(cx(3), cy(2) + nh / 2 + 1, 'u', on3);
-    word('BOSS', cx(2) + nw / 2 + 3, cy(3) - 13);
+    word('BOSS', cx(2) + nw / 2 + 3, cy(3) - 15);
     vline(cx(2), cy(3) + nh / 2, cy(4), false); hline(cx(2), cx(3) - ew / 2 - 1, cy(4), false); head(cx(3) - ew / 2 - 1, cy(4), 'r', false);
-    word('EXIT', cx(2) + 4, cy(4) - 13);
+    word('EXIT', cx(2) + 4, cy(4) - 15);
     [1, 3].forEach(function (r) { hline(cx(4) + nw / 2, cx(5) - ew / 2 - 1, cy(r), false); head(cx(5) - ew / 2 - 1, cy(r), 'r', false); });
     // the boxes
     function node(c, r, lab, open, cur, bw) {
       bw = bw || nw;
       var x = cx(c) - bw / 2, y = cy(r) - Math.floor(nh / 2);
-      box(x, y, bw, nh, cur ? C.gold : open ? C.paper : C.paperD, cur ? C.ink : open ? C.rollD : C.inkL);
+      box(x, y, bw, nh, cur ? C.gold : open ? U.card : U.pink, cur ? C.ink : open ? C.rollD : C.inkL);
       textC(lab, cx(c), y + 3, open || cur ? C.ink : C.inkL);
     }
     CHAP.forEach(function (k, i) {
       node(k.c, k.r, i < 5 ? String(i + 1) : stageNo(k.s).replace(/-.*/, ''), bit(st.unlocked, k.s), i === here);
     });
     [[5, 2], [2, 0], [5, 1], [3, 4], [5, 3]].forEach(function (p) { node(p[0], p[1], 'END', true, false, ew); });
-    var y = cy(4) + nh;
-    if (note) wrap('GOLD: THE WAY OUT OF ' + stageNo(st.stage) + '.', Math.floor((w - 20) / 8)).forEach(function (l) { text(l, x0 + 10, y, C.inkL); y += 9; });
-    var bh = Math.max(12, Math.round(12 * BIG)), by = y0 + h - bh - 8;
+    var by = y0 + h - bh - 5;
+    if (note) { var GL = wrap('GOLD: THE WAY OUT OF ' + stageNo(st.stage) + '.', chars(w - 90)); GL.forEach(function (l, i) { text(l, x0 + 80, by + Math.round((bh - GL.length * 9) / 2) + 1 + i * 9, U.dim); }); }
     btn(x0 + 8, by, 64, bh, 'BACK', 'off');
     tap(x0 + 8, by, 64, bh, function () { stageView = 'main'; }, 'routesback');
   }
-  function drawStage(x0, y0, w, h) {
-    if (stageView === 'routes' && routeNotesOn()) { drawRoutes(x0, y0, w, h); return; }
-    scroll(x0, y0, w, h);
-    var nm = readNames(), s = st.stage, card = nm && nm[s], cx = x0 + w / 2, y = y0 + 11, cw = Math.floor((w - 16) / 8);
-    textC(s >= 50 ? 'TIME ATTACK' : (card && card.final ? 'FINAL CHAPTER' : 'CHAPTER ' + stageNo(s).replace(/-.*/, '')) + '  STORY ' + (s % 5 + 1), cx, y, C.roll); y += 12;
-    if (card) {
-      wrap(card.chapter, cw).forEach(function (l) { textC(l, cx, y, C.ink); y += 10; });
-      y += 3;
-      wrap(card.story, cw).forEach(function (l) { textC(l, cx, y, C.ink); y += 10; });
+  function drawStage() {
+    if (stageView === 'routes' && routeNotesOn()) { drawRoutes(2, 2, W - 4, bottom() - 2); return; }
+    var nm = readNames(), s = st.stage, card = nm && nm[s], g = got(), l = 11, r = W - 11, top = 24, bot = bottom(), room = bot - top;
+    var hd = (card && card.final ? 'FINAL CHAPTER' : 'CHAPTER ' + stageNo(s).replace(/-.*/, '')) + '  /  STORY ' + (s % 5 + 1), ch = card ? card.chapter.toUpperCase() : '';
+    header(22);
+    if (tw(hd) + tw(ch) + 14 > r - l) hd = card && card.final ? 'FINAL-' + (s % 5 + 1) : 'CH.' + stageNo(s);
+    text(hd, l, 10, U.onHead);
+    var CL = wrap(ch, chars(r - l - tw(hd) - 10)).slice(0, 2);        // the chapter's whole name, on two lines if it has to be
+    CL.forEach(function (t, i) { textR(t, r, CL.length > 1 ? 5 + i * 9 : 10, U.onHead); });
+    rect(2, top, W - 4, room, U.cream);
+    var notes = routeNotesOn(), note = notes && NOTES[s], nl = [], B = [];
+    if (note) note.text.forEach(function (t) { nl = nl.concat(wrap(t, chars(r - l - 8))); });
+    if (notes) B.push(['ROUTES', function () { stageView = 'routes'; }, 'routes']);        // the chapters chart
+    if (RA && cards.length) B.push(['SIGNED CARDS', function () { cardPick = cards.length - 1; }, 'signed']);   // Link has no launcher
+    // the parts' heights, made smaller in turn until all of it fits
+    var z = 1.5, p = 18, q = 14, bh = B.length ? big(18) : 0, title = 19, L;
+    function total() {
+      L = wrap(card ? card.story.toUpperCase() : '', chars(r - l, z));
+      return L.length * (7 * z + 4) + 14 + 3 * p + 12 + title + (nl.length ? nl.length * 9 + 8 : 3 * q) + (bh ? bh + 5 : 0) + 4;
     }
-    y += 3; rect(x0 + 10, y, w - 20, 1, C.paperD); y += 5;
-    text('COINS', x0 + 10, y, C.inkL); textR(String(st.coins), x0 + w / 2 - 6, y, C.roll);
-    text('BANK', x0 + w / 2 + 6, y, C.inkL); textR(String(st.bank), x0 + w - 10, y, C.roll); y += 13;
-    var t = bit(st.treasures, s) || st.found, p = bit(st.pieces, s), c = bit(st.cleared, s);
-    if (s < 50) {
-      mark(x0 + 10, y, t, 'TREASURE', C.gold); y += 13;
-      mark(x0 + 10, y, p, 'PICTURE PIECE', C.gold); y += 13;
-      mark(x0 + 10, y, c, 'CLEARED', C.gold); y += 15;
-    }
+    if (total() && L.length > 2) z = 1;
+    while (total() > room && p > 13) p--;
+    while (total() > room && q > 10) q--;
+    if (total() > room) z = 1;
+    while (total() > room && bh > 16) bh--;
+    if (total() > room && nl.length) title = 0;
+    while (total() > room && p > 11) p--;
+    if (total() > room && nl.length) { nl = []; title = 19; q = 10; }
+    while (total() + 6 <= room && p < 26) { p++; if (!nl.length && q < 20 && total() + 3 <= room) q++; }
+    over = Math.max(0, total() - room);
+    var y = top + 9, th = L.length * (7 * z + 4) + 14;
+    L.forEach(function (t) { text(t, l, y, U.ink, z); y += 7 * z + 4; });
+    y = top + th; rect(l, y - 1, r - l, 1, U.line); y += 3;
+    var mid = Math.round(W * 0.51), cy = y;
+    [['chest', 'TREASURE', g.t], ['pic', l + 22 + tw('PICTURE PIECE') + 4 > mid - 23 ? 'PICTURE' : 'PICTURE PIECE', g.p], ['flag', 'CLEARED', g.c]].forEach(function (i) {
+      var c = i[2] ? U.ink : U.dim, m = cy + Math.round(p / 2);
+      icon(i[0] + (i[2] ? '' : '0'), l + 1, m - 5, c); text(i[1], l + 22, m - 3, c); check(mid - 23, m - 5, i[2]); cy += p;
+    });
+    rect(mid, y + 2, 1, 3 * p - 4, U.line);
+    var a = y + Math.round(p * 0.85), b = y + Math.round(p * 2.15);
+    icon('coin', mid + 14, a - 5, U.ink); text('COINS', mid + 30, a - 3, U.dim); textR(st.coins, r, a - 3);
+    text('BANK', mid + 14, b - 3, U.dim); textR(st.bank, r, b - 3);
+    y += 3 * p + 1;
+    // the whole game's progress, or how this stage leads to another chapter (ALT ROUTE NOTES)
+    rect(2, y, W - 4, bot - y, U.pink); rect(2, y, W - 4, 1, U.line); y += 8;
     var nc = count(st.cleared, 50), nt = count(st.treasures, 50), np = count(st.pieces, 50);
-    var pct = Math.floor((nc + nt + np) * 2 / 3), bh = Math.max(12, Math.round(12 * BIG)), by = y0 + h - bh - 8;
-    var notes = routeNotesOn(), note = notes && NOTES[s], nl = [];
-    if (note) note.text.forEach(function (t) { nl = nl.concat(wrap(t, Math.floor((w - 28) / 8))); });
-    if (note && y + nl.length * 9 + 8 < by) {               // ALT ROUTE NOTES: how this stage leads to another chapter
-      var nh = nl.length * 9 + 5, open = bit(st.unlocked, note.route);   // maroon ink once that chapter is open
-      box(x0 + 8, y - 4, w - 16, nh, C.paperD, C.rollD);
-      nl.forEach(function (l, i) { text(l, x0 + 12, y - 1 + i * 9, open ? C.roll : C.ink); });
-      y += nh + 4;
-    }
-    if (y + 24 < by) {
-      rect(x0 + 10, y - 3, w - 20, 1, C.paperD); y += 2;
-      text('STAGES', x0 + 10, y, C.inkL); textR(nc + '/50', x0 + w / 2 - 6, y, C.ink);
-      text('TREASURES', x0 + w / 2 + 6, y, C.inkL); textR(nt + '/50', x0 + w - 10, y, C.ink); y += 11;
-      text('PIECES', x0 + 10, y, C.inkL); textR(np + '/50', x0 + w / 2 - 6, y, C.ink);
-      text('DONE', x0 + w / 2 + 6, y, C.inkL); textR(pct + '%', x0 + w - 10, y, C.roll);
-    }
-    if (notes && s < 50) {                                   // ROUTES: the chapters chart
-      btn(x0 + 8, by, 64, bh, 'ROUTES', 'off');
-      tap(x0 + 8, by, 64, bh, function () { stageView = 'routes'; }, 'routes');
-    }
-    var rw = 104;                                            // the report card: now, with a signature
-    btn(x0 + w - rw - 8, by, rw, bh, 'REPORT CARD', 'off');
-    tap(x0 + w - rw - 8, by, rw, bh, function () { openCard(null); }, 'report');
+    if (title) { text('OVERALL PROGRESS', l, y + 2, U.mar); textR(Math.floor((nc + nt + np) * 2 / 3) + '%', r, y, U.mar, 1.5); y += title; }
+    if (nl.length) {
+      box(l, y - 1, r - l, nl.length * 9 + 4, U.card, U.line);
+      nl.forEach(function (t, i) { text(t, l + 4, y + 2 + i * 9, bit(st.unlocked, note.route) ? U.mar : U.ink); });   // maroon once that chapter is open
+    } else [['STAGES', nc], ['TREASURES', nt], ['PICTURES', np]].forEach(function (i) {
+      var bx = l + tw('TREASURES') + 9, bw = r - tw('50/50') - 10 - bx;
+      text(i[0], l, y); rect(bx, y + 1, bw, 6, U.line); rect(bx, y + 1, Math.round(bw * i[1] / 50), 6, i[1] >= 50 ? U.gold : U.head); textR(i[1] + '/50', r, y); y += q;
+    });
+    B.forEach(function (o, i) {
+      var w = tw(o[0]) + 20, x = i ? r - w : l; btn(x, bot - bh - 5, w, bh, o[0], 'off'); tap(x, bot - bh - 5, w, bh + 4, o[1], o[2]);
+    });
   }
 
   // ------------------------------------------------------------------ OPTIONS: SAVE STATES (Dual Playbook 12-save-states.md)
@@ -969,53 +1054,66 @@
       if (L) { var sc = Math.min(w / L.w, h / L.h); ctx.drawImage(L.img, L.x0, L.y0, L.w, L.h, x + (w - L.w * sc) / 2, y + (h - L.h * sc) / 2, L.w * sc, L.h * sc); }
     }
   }
-  function button(n, what, x, y, w, h) {
-    var used = !!slotTime(n), live = what === 'save' || used, armed = !!(arm && arm.n === n && arm.what === what);
-    btn(x, y, w, h, armed ? 'SURE?' : what.toUpperCase(), armed ? 'armed' : live ? 'off' : 'dim');
+  /** A slot's picture filling its frame (cut top and bottom) */
+  function shot(n, x, y, w, h) {
+    pic(n, x, y, w, h);
+    var im = thumbs[n]; if (!im) return;
+    var s = w / im.width, sh = Math.min(im.height, h / s); rect(x, y, w, h, '#000');
+    ctx.drawImage(im, 0, (im.height - sh) / 2, im.width, sh, x, y + (h - sh * s) / 2, w, sh * s);
+  }
+  function button(n, what, x, y, w, h, label) {
+    var armed = !!(arm && arm.n === n && arm.what === what);
+    btn(x, y, w, h, armed ? 'SURE?' : label || what.toUpperCase(), armed ? 'armed' : what === 'load' ? 'off' : 'on');
     tap(x, y, w, h, function () { stTap(n, what); }, what + n);
   }
-  function drawOptions(x0, y0, w, h) {
-    if (!DUAL && !RA) { textC('START A GAME IN WARIO LAND 2 DUAL', x0 + w / 2, y0 + h / 2, C.paper); return; }
+  function drawOptions() {
+    if (!DUAL && !RA) { textC('START A GAME IN WARIO LAND 2 DUAL', W / 2, H / 2, C.paper); return; }
     if (tick % 30 === 0 || !slotList.length) slots();
-    var sb = RA ? Math.max(14, Math.round(14 * BIG)) + 4 : 0;   // Link: a row of its settings under the slots
-    var cols = w > 3 * h ? 4 : h > w * 1.3 ? 1 : 2, rowsN = 4 / cols, gap = 4, bottom = 34 + sb;
-    var cw = Math.floor((w - gap * (cols - 1)) / cols), ch = Math.floor((h - bottom - gap * (rowsN - 1)) / rowsN);
-    for (var i = 0; i < 4; i++) {
-      var n = i + 1, x = x0 + (i % cols) * (cw + gap), y = y0 + Math.floor(i / cols) * (ch + gap);
-      box(x, y, cw, ch, C.paper, C.rollD);
-      rect(x + 1, y + 1, cw - 2, 2, C.roll);                 // a roll's edge along the card's top
-      var bh = Math.max(12, Math.round(12 * BIG)), ih = ch - bh - 10, side = cw - 80 >= 48;
-      var pw = side ? Math.min(Math.round((ih - 2) * 16 / 9), cw - 84) : cw - 8, ph = side ? ih - 2 : Math.max(12, ih - 24);
-      pic(n, x + 4, y + 6, pw, ph);
-      var tx = side ? x + 8 + pw : x + 4, ty = side ? y + 7 : y + 8 + ph, d = slotTime(n) ? when(slotTime(n)) : null;
-      text('SLOT ' + n, tx, ty, C.roll);
-      if (!d) text('EMPTY', tx, ty + 10, C.inkL);
-      else if (side) { text(d[0], tx, ty + 10, C.ink); text(d[1], tx, ty + 20, C.ink); }
-      else text(fit(d[0] + ' ' + d[1], Math.floor((cw - 8) / 8)), tx, ty + 10, C.ink);
-      var bw = Math.floor((cw - 12) / 2), by = y + ch - bh - 4;
-      button(n, 'save', x + 4, by, bw, bh);
-      button(n, 'load', x + 8 + bw, by, cw - 12 - bw, bh);
+    var top = 24, bot = bottom(), g = 4, l = 8, fw = W - 16, ph = Math.min(big(19), 29), sb = RA ? Math.min(big(16), 24) + 4 : 0;
+    var cw = Math.floor((fw - g) / 2), ch = Math.min(120, Math.floor((bot - top - ph - 17 - g - sb) / 2));
+    header(22); text('SAVE STATES', 11, 10, U.onHead); textR('V' + (N.version ? N.version() : ''), W - 11, 10, U.onHead);
+    rect(2, top, W - 4, bot - top, U.cream);
+    // the buttons grow with LINK BUTTONS while a picture still fits over them; at the largest the picture gives way
+    var bh = Math.min(big(18), Math.max(18, ch - 37)), small = ch - bh - 23 < 14;
+    if (small) bh = Math.min(big(18), ch - 23);
+    for (var n = 1; n <= 4; n++) {
+      var x = l + ((n - 1) % 2) * (cw + g), y = top + 5 + ((n - 1) >> 1) * (ch + g), t = slotTime(n), d = t ? when(t) : null, by = y + ch - bh - 4;
+      box(x, y, cw, ch, t ? U.card : U.pink, t ? U.edge : U.line); text('SLOT ' + n, x + 6, y + 6, U.mar);
+      if (!t) {
+        if (small) textR('EMPTY', x + cw - 6, y + 6, U.dim); else textC('EMPTY', x + cw / 2, y + 13 + Math.round((by - y - 13) / 2) - 5, U.dim);
+        button(n, 'save', x + 5, by, cw - 10, bh, 'SAVE HERE'); continue;
+      }
+      var pw = Math.round(cw * 0.47), ih = by - y - 19, cx = x + 5 + pw + (cw - pw - 5) / 2, side = cw - pw - 8, z = tw(d[1], 1.5) <= side ? 1.5 : 1;
+      var short = MON[new Date(t).getMonth()] + ' ' + new Date(t).getDate(), up = cw - tw('SLOT 1') - 18;
+      if (small) textR(d[0] === 'TODAY' ? d[1] : short, x + cw - 6, y + 6, U.ink);
+      else {
+        shot(n, x + 5, y + 16, pw, ih);
+        if (ih < 24) {                                        // the date beside the slot's name, the time beside the picture
+          textR(tw(d[0]) > up ? short : d[0], x + cw - 6, y + 6, U.dim); textC(d[1], cx, y + 16 + Math.round((ih - 7 * z) / 2), U.ink, z);
+        } else { var m = y + 16 + Math.round((ih - 22) / 2); textC(tw(d[0]) > side ? short : d[0], cx, m, U.dim); textC(d[1], cx, m + 11, U.ink, z); }
+      }
+      var hw = Math.floor((cw - 14) / 2);
+      button(n, 'save', x + 5, by, hw, bh); button(n, 'load', x + 9 + hw, by, cw - 14 - hw, bh);
     }
-    if (RA) {                                                // ALT ROUTE NOTES and LINK BUTTONS (the Dual's SETTINGS)
-      var sh = sb - 4, sy = y0 + h - 16 - sb - 2, nw = Math.floor((w - 4) / 2), notesOn = N.routeNotes();
-      var bl = { 100: 'BUTTONS 100%', 150: 'BUTTONS 150%', 200: 'BUTTONS 200%' }[N.buttons()] || 'BUTTONS 100%';
-      btn(x0, sy, nw, sh, notesOn ? 'ROUTE NOTES ON' : 'ROUTE NOTES OFF', notesOn ? 'gold' : 'off');
-      tap(x0, sy, nw, sh, function () { N.setRouteNotes(!N.routeNotes()); notesAt = 0; }, 'notes');
-      btn(x0 + nw + 4, sy, w - nw - 4, sh, bl, 'off');
-      tap(x0 + nw + 4, sy, w - nw - 4, sh, function () { var b = N.buttons(); N.setButtons(b >= 200 ? 100 : b + 50); }, 'buttons');
+    var fy = bot - ph - 5, hw2 = (fw - g) / 2;
+    if (RA) {                                                  // ALT ROUTE NOTES and LINK BUTTONS (the Dual's SETTINGS)
+      var sy = fy - sb, on = N.routeNotes(), b0 = N.buttons();
+      btn(l, sy, hw2, sb - 4, on ? 'NOTES ON' : 'NOTES OFF', on ? 'gold' : 'on');
+      tap(l, sy, hw2, sb - 2, function () { N.setRouteNotes(!N.routeNotes()); notesAt = 0; }, 'notes');
+      btn(l + hw2 + g, sy, hw2, sb - 4, 'BUTTONS ' + (b0 >= 200 ? 200 : b0 >= 150 ? 150 : 100) + '%', 'on');
+      tap(l + hw2 + g, sy, hw2, sb - 2, function () { var b = N.buttons(); N.setButtons(b >= 200 ? 100 : b + 50); }, 'buttons');
     }
-    var ly = y0 + h - bottom + 3, msg = '', col = C.paper;
-    if (arm) { col = C.gold; msg = arm.what === 'save' ? 'TAP AGAIN TO SAVE OVER SLOT ' + arm.n + '.' : 'TAP AGAIN TO LOAD SLOT ' + arm.n + '. PLAY SINCE THEN IS LOST.'; }
-    else if (stMsg && Date.now() - stMsgAt < 3000) { msg = stMsg; if (/FAILED/.test(stMsg)) col = C.gold; }
-    wrap(msg, Math.floor(w / 8)).slice(0, 1).forEach(function (l) { textC(l, x0 + w / 2, ly, col); });
-    var pbw = Math.min(RA ? 124 : 110, Math.floor((w - 8) / 2)), py = y0 + h - 16;
-    btn(x0, py, pbw, 14, RA ? 'RETROARCH MENU' : 'PAUSE GAME', 'off');
-    tap(x0, py, pbw, 14, function () { if (N.menu) N.menu(); }, 'pause');
-    var overlay = N.overlay && N.overlay(), panel = N.panelOn && N.panelOn();
-    if (overlay || panel) {
-      btn(x0 + w - pbw, py, pbw, 14, 'BACK TO GAME', 'off');
-      tap(x0 + w - pbw, py, pbw, 14, function () { if (panel) N.panel(false); else N.close(); }, 'back');
-    } else textR('V' + (N.version ? N.version() : ''), x0 + w, py + 3, C.paper);
+    // the bottom row: what the second tap will do, or what the last one did; else PAUSE GAME and the way back
+    var panel = N.panelOn && N.panelOn(), back = panel || (N.overlay && N.overlay()), msg = '';
+    if (arm) msg = arm.what === 'save' ? 'TAP AGAIN TO SAVE OVER SLOT ' + arm.n + '.' : 'TAP AGAIN TO LOAD SLOT ' + arm.n + '. PLAY SINCE THEN IS LOST.';
+    else if (stMsg && Date.now() - stMsgAt < 3000) msg = stMsg;
+    if (msg) {
+      var ML = wrap(msg, chars(fw)).slice(0, 2);
+      ML.forEach(function (t, i) { textC(t, W / 2, fy + Math.round((ph - ML.length * 9) / 2) + i * 9 + 1, U.mar); });
+      return;
+    }
+    btn(l, fy, back ? hw2 : fw, ph, RA ? 'RETROARCH MENU' : 'PAUSE GAME', 'off'); tap(l, fy, back ? hw2 : fw, ph + 3, function () { if (N.menu) N.menu(); }, 'pause');
+    if (back) { btn(l + hw2 + g, fy, hw2, ph, 'BACK TO GAME', 'on'); tap(l + hw2 + g, fy, hw2, ph + 3, function () { if (panel) N.panel(false); else N.close(); }, 'back'); }
   }
 
   // ------------------------------------------------------------------ frame
@@ -1025,21 +1123,21 @@
     if (RA && N.mapOn) N.mapOn(tab === 'map' && !!st && st.inStage);
     drawPage();
     hangBar();
+    // the small signed card (0.21) stays plain: there is no room for a pattern, and its time has to be read
+    if (LOOK) { if (compact && card) LOOK.hide(); else LOOK.show(cv, W, H); }
   }
+  function page() { rect(0, 0, W, H, U.edge); }
   function drawPage() {
     if (st && (card || cardPick >= 0)) {                    // the report card has the page (an ending's scenes run outside a stage)
-      if (compact && card && cardPick < 0) { drawCompact(); return; }
-      rect(0, 0, W, H, C.bg);
-      drawCard(4, 4, W - 8, H - 8);
+      if (compact && card && cardPick < 0) drawCompact(); else drawCard();
       return;
     }
     if (!st && RA) { var rs = N.raStatus(); if (rs.problem) { raIdle(rs); return; } }
     if (!st || !st.inStage) { quiet(); return; }
-    rect(0, 0, W, H, C.bg);
-    var th = tabBar(), x0 = 4, y0 = 4, w = W - 8, h = H - th - 8;
-    if (tab === 'map') drawMap(x0, y0, w, h);
-    else if (tab === 'stage') { if (st.stage === 0x32) drawTimeAttack(x0, y0, w, h); else drawStage(x0, y0, w, h); }
-    else drawOptions(x0, y0, w, h);
+    page(); tabBar();
+    if (tab === 'map') drawMap();
+    else if (tab === 'stage') { if (st.stage === 0x32) drawTimeAttack(); else drawStage(); }
+    else drawOptions();
   }
   /** The game's font, once the first start has read it (the page can load before the capture is done: 0.1 kept a
    *  system font until the app restarted) */
@@ -1056,7 +1154,7 @@
   window._linkState = function () {
     return { tab: tab, play: !!(st && st.play), inStage: !!(st && st.inStage), stage: st && st.stage, names: !!names, level: !!level,
              map: !!cur, zoom: zoom, places: Object.keys(pics).length, view: [viewX, viewY], W: W, H: H,
-             timeAttack: run ? { splits: run.splits.length, done: run.done, last: run.last } : null, card: !!card, cards: cards.length, compact: compact,
+             timeAttack: run ? { splits: run.splits.length, done: run.done, last: run.last } : null, card: !!card, cards: cards.length, compact: compact, over: over,
              secrets: st ? (function () { var s = findSecrets(st.stage); return s ? s.marks.map(function (m) { return m.k + ' ' + m.c + ',' + m.r + (m.w > 1 ? 'x' + m.w : ''); }).concat(s.route !== null ? ['route ' + s.route] : []) : null; })() : null,
              badges: badges, buttons: hit.map(function (b) { return [b.id, Math.round(b.x), Math.round(b.y), Math.round(b.w), Math.round(b.h)]; }) };
   };
@@ -1064,6 +1162,8 @@
   window._linkCard = function () { return card; };             // tests (tests/endingglitch.js)
   window._closeCard = function () { closeCard(); };
   window._stageView = function (v) { stageView = v; draw(); };  // tests: STAGE's ROUTES chart
+  window._tab = function (t) { setTab(t); draw(); };           // tests/linklayouttest.py
+  window._redraw = draw;
   window._linkCur = function () {                             // tests (tests/roomsweep.py): the MAP's picture of this section
     return cur ? { rect: cur.rect, key: cur.key, png: cur.cv.toDataURL() } : null;
   };

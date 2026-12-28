@@ -14,6 +14,9 @@ OUT=${2:-$HOME/wl2-release/tree}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 # ZIP= another source zip of the same tree, e.g. the Dual's when only the Dual changed (v0.16: Link still 0.2)
 ZIP=${ZIP:-"$HERE/../Wario Land 2 Link $V source.zip"}
+# Not handed on: zip (Info-ZIP) takes an exported $ZIP as its own options. Given ZIP=... (v0.16, v0.20, v0.22), the
+# zip step below wrote the tree into Desktop\Claude\DUAL.zip (the path cut at its first space) and made no $OUT.zip.
+export -n ZIP
 [ -f "$ZIP" ] || { echo "no source zip: $ZIP"; exit 1; }
 grep -q "Link $V" "$HERE/RELEASE.md" || { echo "RELEASE.md doesn't name Link $V"; exit 1; }
 
@@ -27,6 +30,14 @@ mv README.md DEVELOPMENT.md
 cp "$HERE/RELEASE.md" README.md
 rm -f RELEASE.md
 cp app/assets/licenses/gambatte-GPLv2.txt LICENSE
+# No CLAUDE.md on GitHub, ever (the user, Dec 16: "There should be no claude.md in github ever"): Claude's notes at
+# any depth and in any case (CLAUDE.md, CLAUDE.local.md, any claude*.md, a .claude folder) are left out, and the zip
+# is checked for them again at the end. (Source zips made before Dec 16 still hold wl2-dual/CLAUDE.md.)
+cl=$(find . \( -iname 'claude*.md' -o -iname '.claude' \) -print)
+if [ -n "$cl" ]; then
+  printf '%s\n' "$cl" | sed 's/^/left out: /'
+  printf '%s\n' "$cl" | while IFS= read -r f; do rm -rf -- "$f"; done
+fi
 
 bad=$(find . -type f \( -iname '*.keystore*' -o -iname '*.jks*' -o -iname '*.p12' -o -iname '*.pfx' -o -iname '*.pass' \
   -o -iname '*.keypass' -o -iname '*.gb' -o -iname '*.gbc' -o -iname '*.sgb' -o -iname '*.srm' -o -iname '*.sav' \
@@ -42,4 +53,6 @@ mine=$(grep -rIl --exclude=make_public_tree.sh -e 'C:\\\\Users' -e 'C:/Users' -e
 P=$(mktemp -d); ln -s "$OUT" "$P/wl2-dual"
 (cd "$P" && zip -qr -X "$OUT.zip" wl2-dual/ -x 'wl2-dual/.git/*')
 rm -rf "$P"
+z=$(unzip -Z1 "$OUT.zip" | grep -iE '(^|/)(claude[^/]*\.md|\.claude)(/|$)' || true)
+[ -z "$z" ] || { echo "refusing, Claude's notes in the zip:"; echo "$z"; rm -f "$OUT.zip"; exit 1; }
 echo "$OUT: $(find . -type f | wc -l) files; $OUT.zip $(( $(stat -c %s "$OUT.zip") / 1024 )) KB"

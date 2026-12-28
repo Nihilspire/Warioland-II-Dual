@@ -1,4 +1,4 @@
-# Wario Land 2 Dual 0.22
+# Wario Land 2 Dual 0.25
 
 Wario Land II (Game Boy Color) for dual-screen Android handhelds: the game on one screen, wider than the Game Boy's,
 and a companion page (the Link screen) on the other. Emulator: libretro-gambatte @ 77f2567 (GPL v2, licence in the app)
@@ -29,17 +29,17 @@ enemies that come into view by climbing or falling (not walking sideways) still 
 | One screen | The game fills it; SETTINGS > SCREENS > LAYOUT: SINGLE SCREEN slides Link in from the right edge (arrow or L1) |
 
 ## Link screen
-Dressed as the game's stage card: a parchment scroll between maroon rolls, black ink in the card's own font, on a dark
-maroon-brown (0.5; 0.2-0.4 had the card's grass green behind it, which was harsh).
+Maroon header bars, cream and pink panels and line icons with tick boxes, in the stage card's own font (0.23, after the
+user's picture; 0.2-0.22 had the card's scroll). A strip under the MAP shows coins, treasure, picture piece and clear.
 - **MAP:** the stage drawn from its own tiles and colours (as Shantae Link's map): x1 around Wario (a game pixel a page
   pixel), x1/2 (the default), and ALL, every place Wario has been in this stage, each in its own colours. Wario and the Game Boy's view
   are marked. Drag to look around (it drifts back to Wario); tap the map or the size button to change the size.
   **?** (0.4): this stage's treasure door (T) and secret exit (S), hidden until you tap it (per stage); off the view they
   sit at the map's edge pointing the way; dimmed once found or taken. Read from the game's own block handlers and rooms.
 - **STAGE:** the stage card's chapter and story (read from the ROM), the stage's coins and your coin bank, this stage's
-  treasure, picture piece and clear, and the game's totals. **REPORT CARD** (0.4): the three counters, endings, bank
-  and DONE % with a signature you draw with a finger; SAVE keeps it (SIGNED shows them). It opens by itself when a stage
-  that ends the story is cleared for the first time.
+  treasure, picture piece and clear, and the game's totals. The **report card** (0.4): the three counters, endings, bank
+  and DONE % with a signature you draw with a finger. It opens by itself when a stage that ends the story is cleared for
+  the first time; SAVE keeps it, and SETTINGS > SIGNED CARDS shows them (0.23; before, a button on STAGE).
 - **TIME ATTACK** (0.4, in the STAGE tab during Time Attack): the game's own clock, a split at each door with the
   difference to your best run, the best time and the sum of your best segments, kept on the device.
 - **OPTIONS:** four save states with pictures (tap again to save over or load), PAUSE GAME, BACK TO GAME.
@@ -105,6 +105,30 @@ trains' roofs), `tests/ra/jvm/jvm.sh`, `tests/ra/ramap.sh` and
 native crashes on the PC, and the report's rules on the PC's JVM), `tests/audio/run.sh` (the sound buffer's size), `tests/save/run.sh` (IMPORT SAVE: the file's rules on the JVM, the game's own verdict on the real core, the SYSTEM page). See CLAUDE.md.
 
 ## Changes
+### 0.25 (2026-12-24): SCREEN LOOK's lines and light evened
+Two faults of the shader the Duals share, found and mended first in Koudelka Dual 0.14.
+- **LCD GRID:** at sizes that aren't whole numbers some dark lines came out faint or weren't there at all (the Link screen on a 1920 x 1080
+  screen, at 4.5 to one; the Konkr's game, at 4.44, and Link screen, at 2.67). Now a screen pixel takes the share of the line that lies in it: the weakest line across has
+  98% of the strongest's strength or more, the weakest of the fainter lines down 90%. The lines are a little softer for it.
+- **CRT CURVED and CRT FLAT:** a scanline, wider where the picture is bright, carried more light there. Patches of one colour came out at 0.80
+  to 1.17 of their light; now they're at 0.96 to 1.02 (near-white ones 0.87 or more: a pattern can't be brighter than the screen).
+- OFF is 0.24's picture to the bit. PC tests: `tests/look/screen_look.py even` (new, 402 checks; 0.24's shader fails 123), and the look's others.
+
+### 0.24 (2026-12-24): SCREEN LOOK (the user: "Add the Screen Look and then send")
+- **SETTINGS > DISPLAY > SCREEN LOOK: OFF / LCD GRID / CRT CURVED / CRT FLAT**, off at first, the Dual Playbook's standard: on the
+  game, the Link screen and the menus together, seen as it's picked. Taps follow the curved glass. RetroAchievements' badge
+  pages stay flat, and SINGLE SCREEN's small signed card stays plain, so its time can be read.
+- **Crash reports:** closing the app from Android's settings no longer gives a false "closed unexpectedly" at the next start.
+- PC tests: `tests/look/screen_look.py` (new): the app's own GL class 134 checks, the Link page 213, the menus 62, OFF the same as
+  0.23 to the bit on 56 pages; and the older page tests.
+
+### 0.23 (2026-12-22): the user's picture of a new Link page ("more like this"), then: "Game font. We can remove report card and place signed cards in settings of teh launcher"
+- **The Link page's new layout** on MAP, STAGE, OPTIONS, TIME ATTACK, ROUTES and the report card: full-width header bars, whole
+  stage names, a strip under the map (coins, treasure, picture piece, cleared), progress bars, larger buttons, SAVE HERE on an
+  empty slot. Wario's marker is a steady gold ring, no longer blinking.
+- **SETTINGS > SIGNED CARDS** (launcher and pause menu): the signed report cards, newest first, with DELETE (SURE?). STAGE's
+  REPORT CARD button is gone; the card still opens by itself at an ending. Cards signed before move over at the first start.
+
 ### 0.22 (2026-12-15): the user's note on 0.21's render: "You can't read the time the pixels are too small"
 - The small report card shows the time on its own line, as large as fits (6x the font), with the date under it (3x).
   0.21 had both on one line at 2x, about 13 pixels tall on a 960 x 640 screen.

@@ -51,7 +51,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.zip.CRC32;
 
 public class MainActivity extends Activity {
-    static final String VERSION = "0.22";
+    static final String VERSION = "0.25";
     static String version() { return VERSION; }
     static final int PICK_ROM = 1;
 
@@ -67,6 +67,8 @@ public class MainActivity extends Activity {
     DualLayout root;
     FrameLayout gamePane, linkPane;
     GameView game;
+    LookView look;               // SCREEN LOOK (0.24): made the first time one is on
+    private boolean lookFailed;
     TouchPadView pad;
     WebView menu, link;
     Presentation presentation;
@@ -286,6 +288,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (look != null) look.onResume();
         CrashReport.step(CrashReport.FG);
         resumed = true;
         immersive();
@@ -296,6 +299,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        if (look != null) look.onPause();
         CrashReport.step(CrashReport.BG);
         resumed = false;
         emu.setPaused(true);
@@ -493,8 +497,30 @@ public class MainActivity extends Activity {
         loadCodes();
         pad.opacity = prefs.getInt("padOpacity", 70);
         updatePadVisibility();
+        applyLook();
         root.requestLayout();
         game.invalidate();
+    }
+
+    /** SCREEN LOOK (0.24, Dual Playbook 05): "off", "lcd", "crt" (curved) or "crtflat", over the game, the menus and the Link screen together. The
+     *  pages' is in assets/link/screen.js. Off, the game is drawn as it always was; a device that can't draw a look gets that too. */
+    String screenSet() { return prefs.getString("screen", "off"); }
+    private void applyLook() {
+        int kind = lookFailed ? 0 : ScreenLook.kindOf(screenSet());
+        if (kind != 0 && look == null) {
+            try {
+                look = new LookView(this, new Runnable() { public void run() { lookFailed = true; applyLook(); } });
+                gamePane.addView(look, 0, new FrameLayout.LayoutParams(-1, -1));
+            } catch (RuntimeException e) { look = null; lookFailed = true; return; }
+        }
+        if (look == null) return;
+        look.look.kind = kind;
+        look.look.stretch = game.aspect.equals("stretch");
+        look.look.integer = game.integer;
+        game.setLook(kind != 0 ? look : null);
+        int v = kind != 0 ? View.VISIBLE : View.GONE;
+        if (look.getVisibility() != v) look.setVisibility(v);
+        if (kind != 0) look.requestRender();
     }
 
 
@@ -911,6 +937,48 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ bridges
 
     /** Bridge for the launcher / pause menu page (assets/menu). */
+    // ------------------------------------------------------------------ signed report cards (0.23): files/cards.json
+    private final Object cardsLock = new Object();
+
+    String readCards() {
+        synchronized (cardsLock) {
+            File f = new File(getFilesDir(), "cards.json");
+            if (!f.exists()) return "";
+            try {
+                java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f));
+                try { byte[] b = new byte[(int) f.length()]; in.readFully(b); return new String(b, "UTF-8"); } finally { in.close(); }
+            } catch (java.io.IOException e) { return ""; }
+        }
+    }
+
+    /** Written beside the old file first, then put in its place, so a cut write can't lose the cards. */
+    boolean writeCards(String json) {
+        if (json == null) return false;
+        synchronized (cardsLock) {
+            File f = new File(getFilesDir(), "cards.json"), t = new File(getFilesDir(), "cards.json.new");
+            try {
+                new JSONArray(json);
+                java.io.FileOutputStream out = new java.io.FileOutputStream(t);
+                try { out.write(json.getBytes("UTF-8")); out.getFD().sync(); } finally { out.close(); }
+                if (t.renameTo(f)) return true;
+                CrashReport.step("cards: not written");
+            } catch (Exception e) { CrashReport.step("cards: " + e); }
+            return false;
+        }
+    }
+
+    /** SIGNED CARDS > DELETE: card i (oldest first), only if it is still the one shown (its signature). */
+    boolean removeCard(int i, String sig) {
+        synchronized (cardsLock) {
+            try {
+                JSONArray a = new JSONArray(readCards()), b = new JSONArray();
+                if (i < 0 || i >= a.length() || !a.getJSONObject(i).optString("sig").equals(sig)) return false;
+                for (int k = 0; k < a.length(); k++) if (k != i) b.put(a.get(k));
+                return writeCards(b.toString());
+            } catch (org.json.JSONException e) { return false; }
+        }
+    }
+
     final class Host {
         @JavascriptInterface public String info() {
             try {
@@ -929,6 +997,7 @@ public class MainActivity extends Activity {
                 s.put("wakeEdge", prefs.getBoolean("wakeEdge", true));
                 s.put("viewRows", prefs.getString("viewRows", "144"));
                 s.put("integer", prefs.getBoolean("integer", false));
+                s.put("screen", screenSet());
                 s.put("touch", prefs.getString("touch", "auto"));
                 s.put("padOpacity", prefs.getInt("padOpacity", 70));
                 s.put("split", prefs.getString("split", "auto"));
@@ -1019,6 +1088,9 @@ public class MainActivity extends Activity {
             return ok[0];
         }
         @JavascriptInterface public String thumb(int slot) { return slotThumb(slot); }
+        /** SETTINGS > SIGNED CARDS (0.23): the report cards signed on the Link page, a JSON list, oldest first. */
+        @JavascriptInterface public String cards() { return readCards(); }
+        @JavascriptInterface public boolean deleteCard(int i, String sig) { return removeCard(i, sig); }
         /** RESTART STAGE: back to the moment this stage started (stage.st, taken as its card ended). */
         @JavascriptInterface public boolean restart() {
             final File f = new File(stateDir, "stage.st");
@@ -1043,6 +1115,7 @@ public class MainActivity extends Activity {
                 if (k.equals("touch")) usingPad = false;
                 if (k.equals("useExternal") || k.equals("layout")) updatePresentation();
                 if (k.equals("layout")) setPanel(false, false);
+                if (k.equals("screen")) { CrashReport.step("screen look " + v); evalLink("window.onScreen&&onScreen(" + JSONObject.quote(v) + ")"); }
                 if (k.equals("linkButtons")) link.evaluateJavascript("window.onLayout && onLayout()", null);   // the page lays itself out again
                 applySettings();
                 setHud();
@@ -1083,6 +1156,8 @@ public class MainActivity extends Activity {
     final class LinkBridge {
         @JavascriptInterface public String version() { return MainActivity.version(); }
         @JavascriptInterface public boolean dual() { return true; }
+        /** SCREEN LOOK, as the page loads; a change comes through onScreen (0.24). */
+        @JavascriptInterface public String screen() { return screenSet(); }
         @JavascriptInterface public boolean running() { return started && Native.peek(0) >= 0; }
         @JavascriptInterface public String mem(String spec) { return started ? Native.mem(spec) : ""; }
         @JavascriptInterface public String pal() { return started ? emu.palHex : ""; }
@@ -1117,6 +1192,9 @@ public class MainActivity extends Activity {
             ui.post(new Runnable() { public void run() { linkOverlay = false; root.requestLayout(); setHud(); } });
         }
         @JavascriptInterface public boolean devUsed() { return devUsed; }
+        /** The signed report cards (0.23), "" before the first: kept by the app, so the launcher can show them. */
+        @JavascriptInterface public String cards() { return readCards(); }
+        @JavascriptInterface public void saveCards(String json) { writeCards(json); }
         /** Fast-forward (0.26): -1 reads it, 0 off, 1 on, 2 toggles. Returns the new state. About 3x, sound off. */
         @JavascriptInterface public boolean ff(int mode) {
             if (mode == 0) ffOn = false; else if (mode == 1) ffOn = true; else if (mode == 2) ffOn = !ffOn;

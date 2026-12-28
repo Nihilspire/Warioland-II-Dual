@@ -43,6 +43,11 @@ final class GameView extends View {
     private int hudTick;
     private boolean hudInGame;
 
+    // SCREEN LOOK (0.24): LookView, under this view, draws the picture; this leaves its place open and draws the rest over it. Null while it's off
+    private volatile LookView look;
+    private volatile int lookW, lookH;
+    private int lookTick;
+
     GameView(Context c) {
         super(c);
         pix.setFilterBitmap(false);
@@ -52,11 +57,40 @@ final class GameView extends View {
 
     /** The emulation thread's new picture: px is w x h RGB565. */
     void post(ByteBuffer px, int w, int h) {
+        LookView l = look;
+        if (l != null) {                    // only its size, and now and then a new drawing of what lies round it
+            l.show(px, w, h);
+            if (w != lookW || h != lookH || ++lookTick % 6 == 0) { lookW = w; lookH = h; postInvalidateOnAnimation(); }
+            return;
+        }
         synchronized (lock) { queue.put(px, w, h); }
         postInvalidateOnAnimation();
     }
     void clearFrame() {
-        synchronized (lock) { frame = null; queue.clear(); }
+        synchronized (lock) { frame = null; queue.clear(); lookW = lookH = 0; }
+        LookView l = look;
+        if (l != null) { l.look.clear(); l.requestRender(); }
+        postInvalidate();
+    }
+    /** The screen look's view, or null for the plain drawing. The picture that's up goes along, so neither starts black in a paused game. */
+    void setLook(LookView l) {
+        LookView was = look;
+        if (l == was) return;
+        synchronized (lock) {
+            if (l != null) {
+                takePending();
+                if (frame != null) {
+                    int w = frame.getWidth(), h = frame.getHeight();
+                    ByteBuffer b = ByteBuffer.allocateDirect(w * h * 2).order(java.nio.ByteOrder.nativeOrder());
+                    frame.copyPixelsToBuffer(b);
+                    l.look.clear(); l.look.put(b, w, h); lookW = w; lookH = h;
+                } else { l.look.clear(); lookW = lookH = 0; }
+                queue.clear();
+            } else { queue.clear(); frame = null; was.look.last(queue); }
+            look = l;
+        }
+        setBackgroundColor(l != null ? 0 : 0xFF000000);
+        invalidate();
     }
     /** Under lock, on the UI thread: the next picture into bitmaps the render thread isn't drawing from. */
     private void takePending() {
@@ -72,12 +106,8 @@ final class GameView extends View {
     void layoutGame(int w, int h) {
         float W = getWidth(), H = getHeight();
         if (W <= 0 || H <= 0) return;
-        if (aspect.equals("stretch")) { dst.set(0, 0, W, H); return; }
-        float s = Math.min(W / w, H / (float) h);
-        if (integer && s >= 1) s = (float) Math.floor(s);
-        float gw = w * s, gh = h * s;
-        float x = (W - gw) / 2f, y = (H - gh) / 2f;
-        dst.set(Math.round(x), Math.round(y), Math.round(x + gw), Math.round(y + gh));
+        int[] d = ScreenLook.place((int) W, (int) H, w, h, aspect.equals("stretch"), integer);      // the same sums for both ways of drawing
+        dst.set(d[0], d[1], d[0] + d[2], d[1] + d[3]);
     }
 
     /** WIDE VIEW: as wide as this view's shape allows at the rows asked for, even, so whole pixels stay centred. */
@@ -92,6 +122,19 @@ final class GameView extends View {
     @Override protected void onDraw(Canvas c) {
         Bitmap f;
         wantPicture();
+        if (look != null) {
+            int w = lookW, h = lookH;
+            if (w == 0 || h == 0) { c.drawColor(0xFF000000); return; }
+            layoutGame(w, h);
+            c.save();
+            c.clipRect(dst, android.graphics.Region.Op.DIFFERENCE);
+            drawBezels(c, dst.height() / h);
+            c.restore();
+            drawStats(c);
+            drawOsd(c);
+            drawCard(c);
+            return;
+        }
         synchronized (lock) {
             takePending();
             if (queue.waiting()) postInvalidateOnAnimation();   // the next refresh has one to show as well
