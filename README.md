@@ -4,6 +4,9 @@
 Boy could, and a companion page (the Link screen) on the other. The Link screen shows a live map of the stage, what
 you've collected and what's left, and where the hidden treasure doors and secret exits are, if you want to know.
 
+<img width="1280" height="640" alt="social-preview" src="https://github.com/user-attachments/assets/75d6b38a-8117-4efe-8af7-e430c279c1f2" />
+
+
 ## Two apps: DUAL and LINK
 Pick one. Both give you the Link screen; they differ in what runs the game.
 
